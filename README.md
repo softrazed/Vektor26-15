@@ -52,3 +52,7 @@ npm run build
 - [Signals, ranking, and case results](docs/case-validation.md)
 - [Architecture and marketplace integration plan](docs/architecture.md)
 - [Configuration](docs/configuration.md)
+
+## Своё Родное data source
+
+Open **Источники данных** to enable CSV/XLSX imports for products and orders. Download a template from the import form. The app stores the authorized files’ normalized business data in PostgreSQL and makes the sales metrics available to the chat assistant. See the [integration report](docs/svoe-rodnoe-integration.md) for the file format and the API access the bank needs to confirm.

@@ -12,3 +12,13 @@ The FastAPI process reads the root `.env`. Values already present in the process
 | `LLM_API_KEY` | Set in your local `.env` | Server-side credential for chat. |
 
 The Vite dev and preview servers forward `/api` to FastAPI on loopback port 8015. The frontend and browser receive no provider credential. PostgreSQL uses the named Compose volume `farm-data`, so records persist when services restart.
+
+## Своё Родное file source
+
+| Variable | Local value or default | Purpose |
+| --- | --- | --- |
+| `DATABASE_URL` | Existing PostgreSQL configuration | Marketplace tables are created at backend startup. |
+| `APP_TIME_ZONE` | `Europe/Moscow` | Interprets file timestamps without offsets and groups marketplace sales by local completion date. |
+| `TEST_DATABASE_ADMIN_URL` | Optional local PostgreSQL administrator DSN | Enables temporary-database tests for imports, sync recovery and tenant isolation. |
+
+CSV and XLSX imports require no Своё Родное credentials or additional environment variables. Direct marketplace access and scheduled pulls require an approved read contract. See the [integration report and file format](svoe-rodnoe-integration.md).

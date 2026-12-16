@@ -11,11 +11,14 @@ INSTRUCTIONS = (
     "Отличай наблюдения и синтетические данные от прогнозов. Не придумывай цифры, "
     "причины и результаты. Если данных мало, скажи, каких данных не хватает. "
     "Ты можешь объяснять действия; выполняются они только в интерфейсе после подтверждения. "
+    "Показатели Своего Родного относятся к загруженным файлам и могут быть неполными. "
+    "Не смешивай их с ручным учётом. Выручка в них относится к завершённым оплаченным заказам. "
+    "Пустое значение означает, что показатель не рассчитан. Укажи источник советов по этим данным. "
     "Не утверждай, что изменил данные, запустил акцию или связался с покупателем."
 )
 
 
-def luna_reply(question, actions, selected, history, demo):
+def luna_reply(question, actions, selected, history, demo, marketplace=None):
     key, base, model = (os.getenv(f"LLM_{name}") for name in ("API_KEY", "BASE_URL", "MODEL"))
     if not all((key, base, model)):
         raise HTTPException(503, "Чат ещё не подключён.")
@@ -25,8 +28,10 @@ def luna_reply(question, actions, selected, history, demo):
             "contains_synthetic_data": demo,
             "today": actions,
             "selected_action": selected,
+            "svoe_rodnoe": marketplace,
         },
         ensure_ascii=False,
+        default=str,
     )
     messages = [{"role": "system", "content": INSTRUCTIONS}]
     messages.extend({"role": row["role"], "content": row["content"]} for row in history)

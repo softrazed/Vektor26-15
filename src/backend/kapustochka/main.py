@@ -11,7 +11,7 @@ from uuid import uuid4
 from zoneinfo import ZoneInfo
 
 from dotenv import load_dotenv
-from fastapi import Body, Depends, FastAPI, HTTPException, Request, Response
+from fastapi import APIRouter, Body, Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from psycopg import Connection
@@ -23,6 +23,16 @@ from pydantic import ValidationError
 
 from .chat import luna_reply
 from .demo import demo_records
+from .integrations.svoe_rodnoe import analytics as marketplace_analytics
+from .integrations.svoe_rodnoe import storage as marketplace_storage
+from .integrations.svoe_rodnoe.files import (
+    MAX_BYTES,
+    TEMPLATES,
+    FileDomain,
+    FileFormat,
+    FileProvider,
+)
+from .integrations.svoe_rodnoe.provider import IntegrationError
 from .models import (
     MODELS,
     ActionInput,
@@ -53,6 +63,7 @@ COOKIE = "kapustochka_session"
 SESSION_LIFETIME = timedelta(days=7)
 FARM_TIME = ZoneInfo(os.getenv("APP_TIME_ZONE", "Europe/Moscow"))
 SCHEMA = Path(__file__).with_name("schema.sql")
+MIGRATIONS = Path(__file__).with_name("migrations")
 
 
 def business_day() -> date:
@@ -73,7 +84,7 @@ def token_hash(token: str) -> str:
 async def lifespan(app: FastAPI):
     with ConnectionPool(
         os.getenv("DATABASE_URL", DATABASE_URL),
-        kwargs={"row_factory": dict_row},
+        kwargs={"row_factory": dict_row, "options": "-c timezone=UTC"},
         min_size=1,
         max_size=8,
         open=False,
@@ -82,6 +93,8 @@ async def lifespan(app: FastAPI):
         with pool.connection() as conn:
             conn.execute("SELECT pg_advisory_xact_lock(3141501)")
             conn.execute(SCHEMA.read_text())
+            for migration in sorted(MIGRATIONS.glob("*.sql")):
+                conn.execute(migration.read_text())
         app.state.pool = pool
         yield
 
@@ -445,7 +458,9 @@ def chat(body: Question, account: Account, request: Request):
                 "status": "restored" if entry["restored_at"] else entry["status"]
             }
 
-    answer = luna_reply(body.text, actions, selected, history, account["demo"])
+        marketplace = marketplace_analytics.recommendation_metrics(conn, account_id, FARM_TIME.key)
+
+    answer = luna_reply(body.text, actions, selected, history, account["demo"], marketplace)
     with pool.connection() as conn:
         lock_account(conn, account_id)
         conn.execute(
@@ -456,3 +471,136 @@ def chat(body: Question, account: Account, request: Request):
             (account_id, body.text, body.action_id, account_id, answer, body.action_id),
         )
         return chat_for(conn, account_id)
+
+
+marketplace = APIRouter(prefix="/api/integrations/svoe-rodnoe", tags=["Svoe Rodnoe"])
+PageLimit = Annotated[int, Query(ge=1, le=100)]
+PageOffset = Annotated[int, Query(ge=0, le=1_000_000)]
+
+
+@marketplace.get("")
+def marketplace_status(account: Account, conn: DB):
+    account_id = account["id"]
+    source = marketplace_storage.connection_for(conn, account_id)
+    available = marketplace_analytics.counts_for(conn, account_id)
+    return {
+        "api_available": False,
+        "active": bool(source and source["active"]),
+        "last_success_at": source["last_success_at"] if source else None,
+        "counts": available,
+        "domains": {
+            "products": "file",
+            "orders": "file",
+            "seller": "farmer_declared",
+            "promotions": "unavailable",
+            "customers": "unavailable",
+        },
+    }
+
+
+@marketplace.post("/connect", status_code=409)
+def marketplace_connect(account: Account):
+    raise HTTPException(
+        409,
+        "Для прямого подключения требуется доступ к API от Россельхозбанка. Используйте импорт файла.",
+    )
+
+
+@marketplace.post("/file-source", status_code=204)
+def marketplace_enable_file_source(account: Account, conn: DB):
+    marketplace_storage.activate_file_source(conn, account["id"], account["farm_name"])
+
+
+@marketplace.delete("", status_code=204)
+def marketplace_disconnect(account: Account, conn: DB):
+    marketplace_storage.disconnect(conn, account["id"])
+
+
+@marketplace.post("/sync", status_code=409)
+def marketplace_sync(account: Account):
+    raise HTTPException(
+        409, "Автоматическая загрузка с площадки недоступна. Загрузите новый CSV или XLSX."
+    )
+
+
+@marketplace.post("/imports/{domain}/{format}")
+async def marketplace_import(
+    domain: FileDomain, format: FileFormat, account: Account, request: Request
+):
+    if (
+        request.headers.get("content-type", "").split(";", 1)[0].strip()
+        != "application/octet-stream"
+    ):
+        raise HTTPException(415, "Отправьте файл CSV или XLSX как application/octet-stream.")
+    content = bytearray()
+    async for chunk in request.stream():
+        if len(content) + len(chunk) > MAX_BYTES:
+            raise HTTPException(413, "Файл слишком большой. Лимит — 5 МБ.")
+        content.extend(chunk)
+    try:
+        return await marketplace_storage.run_sync(
+            request.app.state.pool,
+            account["id"],
+            FileProvider(bytes(content), format, domain, FARM_TIME),
+            domain=domain,
+        )
+    except IntegrationError as error:
+        statuses = {
+            "invalid_file": 422,
+            "source_disabled": 409,
+            "sync_in_progress": 409,
+            "sync_interrupted": 409,
+        }
+        raise HTTPException(statuses.get(error.code, 503), str(error)) from None
+
+
+@marketplace.get("/imports/templates/{domain}")
+def marketplace_template(domain: FileDomain, account: Account):
+    return Response(
+        "\ufeff" + TEMPLATES[domain] + "\r\n",
+        media_type="text/csv",
+        headers={"Content-Disposition": f'attachment; filename="svoe-rodnoe-{domain}.csv"'},
+    )
+
+
+@marketplace.get("/sync")
+def marketplace_sync_status(
+    account: Account, conn: DB, limit: PageLimit = 1, offset: PageOffset = 0
+):
+    return marketplace_storage.import_history(conn, account["id"], limit=limit, offset=offset)
+
+
+@marketplace.get("/errors")
+def marketplace_errors(account: Account, conn: DB, limit: PageLimit = 10, offset: PageOffset = 0):
+    return marketplace_storage.import_history(
+        conn, account["id"], errors_only=True, limit=limit, offset=offset
+    )
+
+
+@marketplace.get("/seller")
+def marketplace_seller(account: Account, conn: DB):
+    return marketplace_storage.seller_for(conn, account["id"])
+
+
+@marketplace.get("/products")
+def marketplace_products(account: Account, conn: DB, limit: PageLimit = 50, offset: PageOffset = 0):
+    return marketplace_analytics.list_products(conn, account["id"], limit, offset)
+
+
+@marketplace.get("/orders")
+def marketplace_orders(account: Account, conn: DB, limit: PageLimit = 50, offset: PageOffset = 0):
+    return marketplace_analytics.list_orders(conn, account["id"], limit, offset)
+
+
+@marketplace.get("/metrics")
+def marketplace_metrics(account: Account, conn: DB):
+    source = marketplace_storage.connection_for(conn, account["id"])
+    return marketplace_analytics.metrics_for(conn, account["id"], FARM_TIME.key) | {
+        "provider": "svoe_rodnoe",
+        "acquisition": source["mode"] if source else None,
+        "last_success_at": source["last_success_at"] if source else None,
+        "customer_metrics": source["customer_metrics"] if source else None,
+    }
+
+
+app.include_router(marketplace)

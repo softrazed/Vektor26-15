@@ -1,40 +1,11 @@
-import os
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, timedelta
 from uuid import uuid4
-
-import psycopg
-import pytest
-from fastapi.testclient import TestClient
-from psycopg import sql
-from psycopg.conninfo import make_conninfo
 
 from kapustochka import main
 
 TODAY = date(2026, 12, 16)
 PASSWORD = "local-test-password"
-
-
-@pytest.fixture(scope="module")
-def database_url():
-    admin_url = os.getenv("TEST_DATABASE_ADMIN_URL")
-    if not admin_url:
-        pytest.skip("Set TEST_DATABASE_ADMIN_URL to run the PostgreSQL integration tests.")
-    name = f"kapustochka_test_{uuid4().hex}"
-    with psycopg.connect(admin_url, autocommit=True) as conn:
-        conn.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(name)))
-        try:
-            yield make_conninfo(admin_url, dbname=name)
-        finally:
-            conn.execute(sql.SQL("DROP DATABASE {}").format(sql.Identifier(name)))
-
-
-@pytest.fixture()
-def client(database_url, monkeypatch):
-    monkeypatch.setenv("DATABASE_URL", database_url)
-    monkeypatch.setattr(main, "business_day", lambda: TODAY)
-    with TestClient(main.app) as client:
-        yield client
 
 
 def register(client, *, demo=False):
@@ -157,11 +128,12 @@ def test_chat_uses_only_current_account_context_and_preserves_history(client, mo
     register(client, demo=True)
     action = dashboard(client)["actions"][0]
 
-    def explain(question, actions, selected, history, demo):
+    def explain(question, actions, selected, history, demo, marketplace):
         assert question == "Почему акция первая?"
         assert actions[0] == selected == action
         assert history == []
         assert demo is True
+        assert marketplace is None
         return "Старт завтра, а акция ещё запланирована."
 
     monkeypatch.setattr(main, "luna_reply", explain)

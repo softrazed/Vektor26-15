@@ -4,13 +4,14 @@ import { createRoot } from 'react-dom/client'
 import { api, ApiError, messageOf, sections } from './api'
 import type { Account, Kind } from './api'
 import { Chat } from './Chat'
+import { DataSources } from './DataSources'
 import { Journal } from './Journal'
 import { Records } from './Records'
 import { Today } from './Today'
 import { Failure } from './ui'
 import './styles.css'
 
-const pages = { today: 'Сегодня', ...sections, chat: 'Чат', journal: 'Журнал' }
+const pages = { today: 'Сегодня', ...sections, chat: 'Чат', journal: 'Журнал', sources: 'Источники данных' }
 type Page = keyof typeof pages
 
 function readRoute() {
@@ -143,6 +144,7 @@ function App() {
         {page === 'today' ? <Today demo={account.demo} />
           : page === 'chat' ? <Chat actionId={actionId} />
           : page === 'journal' ? <Journal />
+          : page === 'sources' ? <DataSources />
           : <Records key={page} kind={page as Kind} />}
       </main>
     </div>

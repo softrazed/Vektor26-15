@@ -68,10 +68,11 @@ export class ApiError extends Error {
 }
 
 export async function api<T>(url: string, method = 'GET', body?: unknown): Promise<T> {
+  const binary = body instanceof Blob
   const response = await fetch('/api' + url, {
     method,
-    headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
-    body: body === undefined ? undefined : JSON.stringify(body),
+    headers: body === undefined ? undefined : { 'Content-Type': binary ? 'application/octet-stream' : 'application/json' },
+    body: binary ? body : body === undefined ? undefined : JSON.stringify(body),
   })
   if (response.status === 204) return undefined as T
   const result = await response.json().catch(() => null)
