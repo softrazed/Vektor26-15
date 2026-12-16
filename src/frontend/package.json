@@ -7,7 +7,8 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "test": "vitest run --environment jsdom"
+    "test": "vitest run --environment jsdom",
+    "test:coverage": "npm test -- --coverage --coverage.include='src/**/*.{ts,tsx}' --coverage.exclude='src/**/*.test.*'"
   },
   "dependencies": {
     "react": "^19.2.0",
@@ -19,6 +20,7 @@
     "@types/react": "^19.2.0",
     "@types/react-dom": "^19.2.0",
     "@vitejs/plugin-react": "^6.0.0",
+    "@vitest/coverage-v8": "5.1.2",
     "jsdom": "^31.3.0",
     "tailwindcss": "^4.1.0",
     "typescript": "^6.0.0",

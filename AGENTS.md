@@ -3,7 +3,8 @@
 AI-powered farmer growth assistant for the Svoe Rodnoe marketplace. Analyzes product listings, sales, promotions, and customer data to recommend three prioritized daily actions with explainable reasoning and explicit user confirmation.
 
 `case_info/CASE-15.md` contains the official case description, requirements, deliverables, evaluation criteria, and mandatory test scenarios.
-`docs/` any additional information, currently contains empty files.
+`docs/` contains any additional information.
+`src` is the source code of the application
 
 ## Working rules
 

@@ -86,6 +86,80 @@ def test_cards_are_recomputed_after_feedback_and_sparse_sales_confirmation(clien
     assert confirmed["slot"] == sparse["slot"]
 
 
+def test_stale_promotion_confirmation_preserves_the_edited_record(client):
+    register(client, demo=True)
+    day = dashboard(client)
+    action = day["actions"][0]
+    (promotion,) = client.get("/api/data").json()["promotions"]
+    changes = {key: value for key, value in promotion.items() if key != "id"}
+    changes["status"] = "completed"
+    response = client.put(f"/api/data/promotions/{promotion['id']}", json=changes)
+    assert response.status_code == 200, response.text
+
+    result = client.post(f"/api/actions/{action['id']}/confirm", json={"expected_day": day["day"]})
+
+    assert result.status_code == 409, result.text
+    assert client.get("/api/data").json()["promotions"] == [promotion | {"status": "completed"}]
+    assert client.get("/api/journal").json()["entries"] == []
+
+
+def test_confirmed_sales_review_survives_product_edits(client):
+    register(client, demo=True)
+    day = dashboard(client)
+    action = next(item for item in day["actions"] if item["rule"] == "sales_drop")
+    products = client.get("/api/data").json()["products"]
+    product = next(item for item in products if item["id"] == action["target_id"])
+    body = {"expected_day": day["day"], "text": "Проверить наличие на витрине"}
+
+    response = client.post(f"/api/actions/{action['id']}/confirm", json=body)
+    assert response.status_code == 200, response.text
+    (entry,) = client.get("/api/journal").json()["entries"]
+    reviewed = product | {"sales_review": body["text"]}
+    assert entry["before_state"] == product
+    assert entry["after_state"] == reviewed
+
+    changes = {key: value for key, value in product.items() if key != "id"}
+    changes["stock"] = 20
+    updated = client.put(f"/api/data/products/{product['id']}", json=changes)
+
+    assert updated.status_code == 200, updated.text
+    assert updated.json() == reviewed | {"stock": 20}
+    assert client.get("/api/journal").json()["entries"] == [entry]
+
+
+def test_segment_follow_up_requires_text_and_is_saved_once(client):
+    register(client)
+    segment = {
+        "name": "Постоянные покупатели",
+        "customers": 5,
+        "repeat_customers": 2,
+        "follow_up": "",
+    }
+    created = client.post("/api/data/segments", json=segment)
+    assert created.status_code == 201, created.text
+    day = dashboard(client)
+    (action,) = day["actions"]
+    assert action["rule"] == "segment_follow_up"
+    path = f"/api/actions/{action['id']}/confirm"
+    body = {"expected_day": day["day"]}
+
+    assert client.post(path, json=body | {"text": "   "}).status_code == 422
+    assert client.get("/api/data").json()["segments"] == [created.json()]
+    assert client.get("/api/journal").json()["entries"] == []
+
+    plan = "Подготовить предложение для повторной покупки"
+    result = client.post(path, json=body | {"text": plan})
+    assert result.status_code == 200, result.text
+    retry = client.post(path, json=body | {"text": "Другой план"})
+    assert retry.status_code == 200, retry.text
+    assert retry.json() == result.json()
+    saved = created.json() | {"follow_up": plan}
+    assert client.get("/api/data").json()["segments"] == [saved]
+    (entry,) = client.get("/api/journal").json()["entries"]
+    assert entry["before_state"] == created.json()
+    assert entry["after_state"] == saved
+
+
 def test_accounts_are_isolated_and_farm_edits_persist_after_sign_in(client):
     assert client.get("/api/data").status_code == 401
     first = register(client)

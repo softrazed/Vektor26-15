@@ -4,7 +4,7 @@
 
 ## Run locally
 
-Prerequisites are Docker with Compose, Python 3.14 with uv, and Node.js 22.12 or newer.
+Prerequisites are Docker with Compose, Python 3.14 with uv, and Node.js 24 LTS (24.15 or newer).
 
 Start PostgreSQL from the repository root.
 
@@ -38,18 +38,26 @@ Run `docker compose up -d --wait --build db demo-marketplace` after setting a de
 
 ## Verify
 
+The [CI workflow](.github/workflows/ci.yml) runs on pull requests and pushes to `main`. It runs the backend lint, formatting, and PostgreSQL test checks, along with frontend tests and the production build. Both test jobs report coverage.
+
+Start PostgreSQL from the repository root with `docker compose up -d --wait db` before running the backend checks.
+
 ```sh
 cd src/backend
-uv run ruff check
-uv run ruff format --check
-TEST_DATABASE_ADMIN_URL=postgresql://kapustochka:kapustochka-local@127.0.0.1:55432/postgres uv run pytest -q
+uv sync --locked
+uv run --locked ruff check .
+uv run --locked ruff format --check
+TEST_DATABASE_ADMIN_URL=postgresql://kapustochka:kapustochka-local@127.0.0.1:55432/postgres uv run --locked pytest --cov=kapustochka --cov-branch --cov-report=term-missing
 ```
 
-The integration tests create and clean up their own database. Without `TEST_DATABASE_ADMIN_URL`, pytest runs the ranking tests and skips the PostgreSQL tests.
+The integration tests create and clean up their own databases. Without `TEST_DATABASE_ADMIN_URL`, pytest skips tests that need PostgreSQL.
+
+Run the frontend checks from the repository root.
 
 ```sh
 cd src/frontend
-npm test
+npm ci
+npm run test:coverage
 npm run build
 ```
 

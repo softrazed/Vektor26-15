@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { dateLabel } from './api'
 import type { Action } from './api'
 import { Today } from './Today'
 
@@ -20,6 +21,13 @@ const pending: Action = {
   status: 'pending',
 }
 
+if (!HTMLDialogElement.prototype.showModal) {
+  Object.defineProperties(HTMLDialogElement.prototype, {
+    showModal: { configurable: true, value(this: HTMLDialogElement) { this.open = true } },
+    close: { configurable: true, value(this: HTMLDialogElement) { this.open = false } },
+  })
+}
+
 afterEach(() => {
   cleanup()
   vi.restoreAllMocks()
@@ -37,13 +45,6 @@ function mockRequests() {
     return Response.json({ day, actions, has_dismissed: false })
   })
   vi.stubGlobal('fetch', fetch)
-
-  if (!HTMLDialogElement.prototype.showModal) {
-    Object.defineProperties(HTMLDialogElement.prototype, {
-      showModal: { configurable: true, value(this: HTMLDialogElement) { this.open = true } },
-      close: { configurable: true, value(this: HTMLDialogElement) { this.open = false } },
-    })
-  }
   return fetch
 }
 
@@ -78,5 +79,70 @@ describe('Action preview', () => {
       '/api/actions/urgent-promo/confirm',
       expect.objectContaining({ method: 'POST', body: JSON.stringify({ text: '', expected_day: day }) }),
     )
+  })
+
+  it('reloads after a stale sales confirmation and uses the new day when the action is reopened', async () => {
+    const action: Action = {
+      ...pending,
+      id: 'sparse-sales',
+      kind: 'products',
+      title: 'Дополнить продажи',
+      signal: 'Продажи внесены за один день',
+      priority: 'Нужно минимум три дня с записями',
+      effect: 'В учёте появится ещё одна продажа',
+      change: 'Будет сохранена продажа за вчера.',
+      limit: 'Данных пока недостаточно для прогноза',
+      input: 'sale',
+      score: 35,
+    }
+    const nextDay = '2026-12-17'
+    const stale = 'Начался новый день. Откройте актуальную рекомендацию.'
+    let currentDay = day
+    let confirmed = false
+    const fetch = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === '/api/today' && init?.method === 'GET') {
+        return Response.json({
+          day: currentDay,
+          actions: [{ ...action, status: confirmed ? 'confirmed' : 'pending' }],
+          has_dismissed: false,
+        })
+      }
+      if (url === '/api/actions/sparse-sales/confirm' && init?.method === 'POST') {
+        if (currentDay === day) {
+          currentDay = nextDay
+          return Response.json({ detail: stale }, { status: 409 })
+        }
+        confirmed = true
+        return Response.json({ status: 'confirmed' })
+      }
+      throw new Error(`Unexpected request: ${url}`)
+    })
+    vi.stubGlobal('fetch', fetch)
+    render(<Today demo />)
+
+    function submitSale() {
+      fireEvent.click(screen.getByRole('button', { name: 'Открыть действие' }))
+      const dialog = within(screen.getByRole('dialog'))
+      fireEvent.change(dialog.getByLabelText('Количество, шт.'), { target: { value: '2' } })
+      fireEvent.change(dialog.getByLabelText('Выручка, ₽'), { target: { value: '0' } })
+      fireEvent.click(dialog.getByRole('button', { name: 'Подтвердить' }))
+    }
+
+    await screen.findByText('Данных пока недостаточно для прогноза')
+    submitSale()
+    expect((await screen.findByRole('alert')).textContent).toBe(stale)
+    await screen.findByText(dateLabel(nextDay))
+    expect(screen.queryByText('Выполнено')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Закрыть без изменений' }))
+
+    submitSale()
+    await screen.findByText('Выполнено')
+
+    expect(fetch.mock.calls.filter(([, init]) => init?.method === 'POST').map(([, init]) =>
+      JSON.parse(String(init?.body)),
+    )).toEqual([
+      { quantity: 2, revenue: 0, expected_day: day },
+      { quantity: 2, revenue: 0, expected_day: nextDay },
+    ])
   })
 })
