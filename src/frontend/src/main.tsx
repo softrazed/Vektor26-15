@@ -5,14 +5,70 @@ import { api, ApiError, messageOf, sections } from './api'
 import type { Account, Kind } from './api'
 import { Chat } from './Chat'
 import { DataSources } from './DataSources'
+import { Icon } from './icons'
+import type { IconName } from './icons'
 import { Journal } from './Journal'
 import { Records } from './Records'
 import { Today } from './Today'
-import { Failure } from './ui'
+import { Failure, Modal } from './ui'
 import './styles.css'
+import './workspace.css'
 
 const pages = { today: 'Сегодня', ...sections, chat: 'Чат', journal: 'Журнал', sources: 'Источники данных' }
 type Page = keyof typeof pages
+
+const pageIcons: Record<Page, IconName> = {
+  today: 'home', products: 'products', sales: 'sales', promotions: 'promotions',
+  segments: 'segments', chat: 'chat', journal: 'journal', sources: 'sources',
+}
+const desktopPages: Page[] = ['today', 'products', 'sales', 'promotions', 'chat', 'journal']
+const mobilePages: Page[] = ['today', 'products', 'chat', 'journal']
+
+function Brand() {
+  return (
+    <span className="brand">
+      <img src="/cabbage-mark.webp" alt="" width="34" height="32" />
+      Капусточка
+    </span>
+  )
+}
+
+function CabinetNav({ page, mobile = false }: { page: Page; mobile?: boolean }) {
+  const primary = mobile ? mobilePages : desktopPages
+  const more = (Object.keys(pages) as Page[]).filter((id) => !primary.includes(id))
+
+  function link(id: Page) {
+    return (
+      <a key={id} href={'#' + id} className="nav-link" aria-current={page === id ? 'page' : undefined}
+        onClick={(event) => { event.currentTarget.closest('details')?.removeAttribute('open') }}>
+        <span className="nav-icon"><Icon name={pageIcons[id]} /></span>
+        {pages[id]}
+      </a>
+    )
+  }
+
+  return (
+    <nav className={mobile ? 'cabinet-nav mobile-nav' : 'cabinet-nav desktop-nav'} aria-label="Разделы кабинета">
+      {primary.map(link)}
+      <details className="nav-more" key={page}
+        onBlur={(event) => {
+          if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false
+        }}
+        onKeyDown={(event) => {
+          if (event.key !== 'Escape' || !event.currentTarget.open) return
+          event.currentTarget.open = false
+          event.currentTarget.querySelector('summary')?.focus()
+        }}>
+        <summary className="nav-link" data-active={more.includes(page) || undefined}>
+          {mobile && <span className="nav-icon"><Icon name="more" /></span>}
+          Ещё
+          {!mobile && <Icon name="chevron" />}
+        </summary>
+        <div className="nav-overflow">{more.map(link)}</div>
+      </details>
+    </nav>
+  )
+}
 
 function readRoute() {
   const [hash, query] = location.hash.slice(1).split('?', 2)
@@ -46,39 +102,38 @@ function SignIn({ signedIn }: { signedIn: (account: Account) => void }) {
   }
 
   return (
-    <main className="mx-auto flex min-h-dvh max-w-md flex-col justify-center p-5">
-      <div className="mb-6">
-        <p className="mb-1 text-sm font-medium text-green-800">Кабинет фермера</p>
-        <h1 className="text-4xl font-semibold tracking-tight">Капусточка</h1>
+    <main className="auth-layout">
+      <div className="auth-feature">
+        <p>Приоритеты фермы на сегодня</p>
+        <img src="/cabbage-hero.webp" alt="" width="800" height="533" />
       </div>
-      <form onSubmit={submit} className="panel grid gap-4">
-        <h2 className="text-xl font-semibold">{register ? 'Создать аккаунт' : 'Войти в кабинет'}</h2>
-        {register && <label>Название фермы<input name="farm_name" maxLength={120} required /></label>}
-        <label>Электронная почта<input type="email" name="email" autoComplete="email" maxLength={254} required /></label>
-        <label>
-          Пароль
-          <input type="password" name="password" autoComplete={register ? 'new-password' : 'current-password'} minLength={10} maxLength={128} required />
-        </label>
-        {register && (
-          <>
-            <p className="-mt-2 text-xs text-stone-600">Пароль должен содержать минимум 10 символов.</p>
-            <label className="flex items-start gap-2">
-              <input className="mt-1" type="checkbox" name="demo" />
-              Загрузить пример фермы с синтетическими данными
-            </label>
-          </>
-        )}
-        <Failure error={error} />
-        <button className="btn-primary w-full" disabled={busy}>{register ? 'Создать аккаунт' : 'Войти'}</button>
-        <button
-          type="button"
-          className="btn-quiet"
-          disabled={busy}
-          onClick={() => { setRegister(!register); setError('') }}
-        >
+      <section className="auth-entry" aria-labelledby="auth-title">
+        <Brand />
+        <h1 id="auth-title">{register ? 'Создать аккаунт' : 'Войти в кабинет'}</h1>
+        <form onSubmit={submit} className="auth-form">
+          {register && <label>Название фермы<input name="farm_name" maxLength={120} required /></label>}
+          <label>Электронная почта<input type="email" name="email" autoComplete="email" maxLength={254} required /></label>
+          <label>
+            Пароль
+            <input type="password" name="password" autoComplete={register ? 'new-password' : 'current-password'} minLength={10} maxLength={128}
+              aria-describedby={register ? 'password-hint' : undefined} required />
+          </label>
+          {register && (
+            <>
+              <p id="password-hint" className="auth-hint">Пароль должен содержать минимум 10 символов.</p>
+              <label className="auth-demo">
+                <input type="checkbox" name="demo" />
+                Загрузить пример фермы с синтетическими данными
+              </label>
+            </>
+          )}
+          <Failure error={error} />
+          <button className="btn-primary auth-submit" disabled={busy}>{register ? 'Создать аккаунт' : 'Войти'} <Icon name="arrow" /></button>
+        </form>
+        <button type="button" className="btn-quiet auth-switch" disabled={busy} onClick={() => { setRegister(!register); setError('') }}>
           {register ? 'У меня уже есть аккаунт' : 'Зарегистрироваться'}
         </button>
-      </form>
+      </section>
     </main>
   )
 }
@@ -87,6 +142,8 @@ function App() {
   const [account, setAccount] = useState<Account | null>()
   const [error, setError] = useState('')
   const [route, setRoute] = useState(readRoute)
+  const [settings, setSettings] = useState(false)
+  const [signingOut, setSigningOut] = useState(false)
   const load = () => {
     setError('')
     api<Account>('/auth/me').then(setAccount).catch((err) => {
@@ -100,14 +157,21 @@ function App() {
     window.addEventListener('hashchange', changed)
     return () => window.removeEventListener('hashchange', changed)
   }, [])
+  useEffect(() => { window.scrollTo(0, 0) }, [route.page])
 
   async function signOut() {
+    if (signingOut) return
+    setSigningOut(true)
+    setError('')
     try {
       await api('/auth/logout', 'POST')
       location.hash = 'today'
+      setSettings(false)
       setAccount(null)
     } catch (err) {
       setError(messageOf(err))
+    } finally {
+      setSigningOut(false)
     }
   }
 
@@ -121,32 +185,47 @@ function App() {
 
   const { page, actionId } = route
   return (
-    <div className="min-h-dvh lg:grid lg:grid-cols-[15rem_minmax(0,1fr)]">
-      <aside className="border-b border-stone-200 bg-white p-4 sm:p-5 lg:min-h-dvh lg:border-r lg:border-b-0">
-        <div className="flex items-start justify-between gap-3 lg:block">
-          <div className="min-w-0">
-            <a href="#today" className="text-2xl font-semibold tracking-tight text-green-950">Капусточка</a>
-            <p className="mt-1 break-words text-sm text-stone-600">{account.farm_name}</p>
-            {account.demo && <p className="mt-1 text-xs text-amber-900">Синтетические данные</p>}
+    <div className="cabinet">
+      <header className="cabinet-header">
+        <div className="cabinet-bar">
+          <a href="#today" className="brand-link" aria-label="Капусточка — сегодня"><Brand /></a>
+          <CabinetNav page={page} />
+          <div className="cabinet-account">
+            <span className="farm-name" title={account.farm_name}><Icon name="farm" /><span>{account.farm_name}</span></span>
+            <button type="button" className="settings-button" aria-label="Настройки" onClick={() => { setError(''); setSettings(true) }}>
+              <Icon name="settings" />
+            </button>
           </div>
-          <button className="btn-quiet lg:hidden" onClick={signOut}>Выйти</button>
         </div>
-        <nav className="mt-5 flex flex-wrap gap-1 lg:grid" aria-label="Разделы кабинета">
-          {Object.entries(pages).map(([id, label]) => (
-            <a key={id} href={'#' + id} className="nav-link" aria-current={page === id ? 'page' : undefined}>{label}</a>
-          ))}
-        </nav>
-        <button className="btn-quiet mt-5 hidden lg:inline-flex" onClick={signOut}>Выйти</button>
-      </aside>
-
-      <main className="mx-auto w-full max-w-5xl min-w-0 p-4 sm:p-8 lg:p-10">
-        <Failure error={error} />
-        {page === 'today' ? <Today demo={account.demo} />
+      </header>
+      <main className={'cabinet-main' + (page === 'today' ? ' cabinet-today' : '')}>
+        {!settings && <Failure error={error} />}
+        {page === 'today' ? <Today demo={account.demo} farmName={account.farm_name} />
           : page === 'chat' ? <Chat actionId={actionId} />
           : page === 'journal' ? <Journal />
           : page === 'sources' ? <DataSources demo={account.demo} />
           : <Records key={page} kind={page as Kind} />}
       </main>
+      <CabinetNav page={page} mobile />
+      {settings && (
+        <Modal title="Настройки" close={() => setSettings(false)} busy={signingOut}>
+          <div className="settings-profile">
+            <span className="workspace-icon"><Icon name="farm" /></span>
+            <div>
+              <h3>{account.farm_name}</h3>
+              <p>{account.email}</p>
+              {account.demo && <span className="workspace-status" data-tone="positive">Синтетические данные</span>}
+            </div>
+          </div>
+          <div className="settings-options">
+            <a href={signingOut ? undefined : '#sources'} aria-disabled={signingOut || undefined} onClick={() => { if (!signingOut) setSettings(false) }}>
+              <Icon name="sources" /><span>Источники данных</span><Icon name="arrow" />
+            </a>
+            <button type="button" disabled={signingOut} onClick={signOut}><Icon name="logout" /><span>{signingOut ? 'Выходим из кабинета…' : 'Выйти из кабинета'}</span></button>
+          </div>
+          <Failure error={error} />
+        </Modal>
+      )}
     </div>
   )
 }

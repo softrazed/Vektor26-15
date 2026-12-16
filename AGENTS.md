@@ -14,3 +14,4 @@ AI-powered farmer growth assistant for the Svoe Rodnoe marketplace. Analyzes pro
 - Respond in English unless requested otherwise.
 - Any request from the user overrides anythin written here.
 - For design decisions, always ask the user.
+- Do not try to verify anything in the browser yourself, you do not have access to it. Ask the user to do that.

@@ -33,7 +33,7 @@ it('saves a sale with a product reference and numeric values, then refreshes the
   vi.stubGlobal('fetch', fetch)
   render(<Records kind="sales" />)
 
-  fireEvent.click(await screen.findByRole('button', { name: 'Добавить запись' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Добавить продажу' }))
   const form = within(screen.getByRole('dialog'))
   fireEvent.change(form.getByLabelText('Товар'), { target: { value: sale.product_id } })
   fireEvent.change(form.getByLabelText('Дата'), { target: { value: sale.day } })
@@ -77,4 +77,20 @@ it('keeps the product visible when deletion is canceled or rejected by the serve
   expect(fetch.mock.calls.map(([url, init]) => [url, init?.method])).toEqual([
     ['/api/data', 'GET'], ['/api/data/products/honey', 'DELETE'],
   ])
+})
+
+it('orders the sales ledger by newest date and totals all recorded sales', async () => {
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json({
+    ...data,
+    sales: [
+      { id: 'early', product_id: product.id, day: '2026-12-10', quantity: 2, revenue: 700.5 },
+      { id: 'late', product_id: product.id, day: '2026-12-15', quantity: 4, revenue: 1400 },
+    ],
+  })))
+  render(<Records kind="sales" />)
+
+  const rows = await screen.findAllByRole('article')
+  expect(rows.map((row) => row.querySelector('time')?.dateTime)).toEqual(['2026-12-15', '2026-12-10'])
+  expect(screen.getByText('6 шт.')).toBeTruthy()
+  expect(screen.getByText('2 100,5 ₽')).toBeTruthy()
 })

@@ -2,16 +2,21 @@ import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { api, messageOf } from './api'
 import type { Action, JournalData, Message, TodayData } from './api'
+import { Icon } from './icons'
 import { Failure, PageHeader } from './ui'
+
+const starterQuestions = ['Почему эти действия в приоритете?', 'Каких данных не хватает для рекомендаций?']
+const actionQuestions = ['Почему это действие важно сейчас?', 'Что изменится после подтверждения?']
 
 export function Chat({ actionId }: { actionId: string | null }) {
   const [messages, setMessages] = useState<Message[]>([])
-  const [actions, setActions] = useState<Action[]>([])
+  const [context, setContext] = useState({ today: [] as Action[], actions: new Map<string, Action>() })
   const [text, setText] = useState('')
   const [pending, setPending] = useState('')
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(true)
-  const bottom = useRef<HTMLDivElement>(null)
+  const historyRegion = useRef<HTMLDivElement>(null)
+  const composer = useRef<HTMLTextAreaElement>(null)
 
   function load() {
     setLoading(true)
@@ -21,7 +26,7 @@ export function Chat({ actionId }: { actionId: string | null }) {
         setMessages(history)
         const all = new Map(journal.entries.map((entry) => [entry.action_id, entry.action]))
         today.actions.forEach((action) => all.set(action.id, action))
-        setActions([...all.values()])
+        setContext({ today: today.actions, actions: all })
       })
       .catch((err) => setError(messageOf(err)))
       .finally(() => setLoading(false))
@@ -29,7 +34,8 @@ export function Chat({ actionId }: { actionId: string | null }) {
 
   useEffect(load, [])
   useEffect(() => {
-    if (pending || messages.length > 0) bottom.current?.scrollIntoView({ block: 'nearest' })
+    const region = historyRegion.current
+    if (region && (pending || messages.length > 0)) region.scrollTop = region.scrollHeight
   }, [messages, pending])
 
   async function send(event: FormEvent<HTMLFormElement>) {
@@ -48,53 +54,78 @@ export function Chat({ actionId }: { actionId: string | null }) {
     }
   }
 
-  const selected = actions.find((action) => action.id === actionId)
+  const selected = actionId ? context.actions.get(actionId) : undefined
 
   return (
     <>
-      <PageHeader title="Чат с помощником">
+      <PageHeader title="Чат с помощником" icon="chat">
         Спросите Luna, почему действие попало в подборку и что изменится после подтверждения.
       </PageHeader>
-      {actionId && (
-        <div className="mb-4 flex flex-wrap items-center gap-2 rounded-lg bg-green-50 p-3 text-sm text-green-950">
-          <span className="mr-auto">{selected?.title ?? 'Вопрос о выбранном действии'}</span>
-          <a className="btn-secondary" href="#chat">Очистить контекст</a>
-        </div>
-      )}
-      <div className="panel mb-4 max-h-[50dvh] min-h-44 overflow-y-auto" aria-busy={loading}>
-        {loading ? <p className="text-sm text-stone-600">Загружаем историю…</p>
-          : messages.length === 0 && !pending && <p className="text-sm text-stone-600">В этой переписке пока нет сообщений.</p>}
-        <ol className="space-y-3" aria-live="polite">
-          {messages.map((entry) => (
-            <li key={entry.id} className={entry.role === 'user' ? 'ml-auto w-fit max-w-[90%] rounded-lg bg-green-50 p-3' : 'mr-auto w-fit max-w-[95%] rounded-lg bg-stone-100 p-3'}>
-              <p className="mb-1 text-xs font-semibold">{entry.role === 'user' ? 'Вы' : 'Luna'}</p>
-              <p className="whitespace-pre-wrap break-words text-sm">{entry.content}</p>
-            </li>
-          ))}
-          {pending && (
-            <>
-              <li className="ml-auto w-fit max-w-[90%] rounded-lg bg-green-50 p-3">
-                <p className="mb-1 text-xs font-semibold">Вы</p>
-                <p className="whitespace-pre-wrap break-words text-sm">{pending}</p>
-              </li>
-              <li className="text-sm text-stone-600">Luna готовит ответ…</li>
-            </>
+      <div className="chat-workspace">
+        <section className="chat-thread" aria-label="Переписка с Luna">
+          {actionId && (
+            <div className="chat-context">
+              <Icon name="promotions" />
+              <p>{selected?.title ?? 'Вопрос о выбранном действии'}</p>
+              <a className="btn-quiet" href="#chat">Очистить контекст</a>
+            </div>
           )}
-        </ol>
-        <div ref={bottom} />
+          <div className="chat-history" ref={historyRegion} aria-busy={loading}>
+            {loading ? <p className="workspace-loading" role="status">Загружаем историю…</p>
+              : messages.length === 0 && !pending && (
+                <div className="chat-welcome">
+                  <img src="/cabbage-mark.webp" alt="" width="56" height="56" />
+                  <h2>С чего начнём?</h2>
+                  <div className="chat-starters">
+                    {(actionId ? actionQuestions : starterQuestions).map((question) => (
+                      <button key={question} type="button" className="btn-secondary" onClick={() => { setText(question); composer.current?.focus() }}>
+                        {question}<Icon name="arrow" />
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+            <ol className="chat-messages" role="list" aria-live="polite" aria-label="Сообщения">
+              {messages.map((entry) => (
+                <li key={entry.id} className="chat-message" data-role={entry.role}>
+                  <p>{entry.role === 'user' ? 'Вы' : 'Luna'}</p>
+                  <div>{entry.content}</div>
+                </li>
+              ))}
+              {pending && (
+                <>
+                  <li className="chat-message" data-role="user"><p>Вы</p><div>{pending}</div></li>
+                  <li className="chat-pending" role="status">Luna готовит ответ…</li>
+                </>
+              )}
+            </ol>
+          </div>
+          <form className="chat-composer" onSubmit={send}>
+            <label>
+              Ваш вопрос
+              <textarea ref={composer} maxLength={2000} value={text} onChange={(event) => setText(event.target.value)} rows={2}
+                placeholder="Напишите сообщение…" disabled={Boolean(pending)} required />
+            </label>
+            <Failure error={error} />
+            <div className="chat-composer-footer">
+              <p>Вопрос и сведения о рекомендациях передаются в Luna через RouterAI.</p>
+              <div className="chat-composer-actions">
+                {error && <button className="btn-secondary" type="button" onClick={load} disabled={Boolean(pending)}>Обновить историю</button>}
+                <button className="btn-primary" disabled={loading || Boolean(pending) || !text.trim()}>Отправить <Icon name="send" /></button>
+              </div>
+            </div>
+          </form>
+        </section>
+        <aside className="chat-recommendations" aria-label="Рекомендации на сегодня">
+          <h2>Рекомендации на сегодня</h2>
+          {context.today.map((action) => (
+            <a key={action.id} href={'#chat?action=' + action.id} aria-current={action.id === actionId ? 'true' : undefined}>
+              <span>{action.title}</span><Icon name="arrow" />
+            </a>
+          ))}
+          <a className="chat-today-link" href="#today">Открыть «Сегодня» <Icon name="arrow" /></a>
+        </aside>
       </div>
-      <form className="grid gap-3" onSubmit={send}>
-        <label>
-          Ваш вопрос
-          <textarea maxLength={2000} value={text} onChange={(event) => setText(event.target.value)} rows={3} disabled={Boolean(pending)} required />
-        </label>
-        <p className="text-xs text-stone-600">Для ответа вопрос и сведения о рекомендациях передаются в Luna через RouterAI.</p>
-        <Failure error={error} />
-        <div className="flex flex-wrap gap-2">
-          <button className="btn-primary" disabled={loading || Boolean(pending) || !text.trim()}>Отправить</button>
-          {error && <button className="btn-secondary" type="button" onClick={load} disabled={Boolean(pending)}>Обновить историю</button>}
-        </div>
-      </form>
     </>
   )
 }

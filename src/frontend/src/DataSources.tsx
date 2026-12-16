@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import { api, ApiError, messageOf } from './api'
+import { Icon } from './icons'
 import { Failure, PageHeader } from './ui'
 
 const source = '/integrations/svoe-rodnoe'
@@ -70,21 +71,23 @@ function DemoSource() {
   }, [])
 
   return (
-    <section className="panel mb-5 grid gap-3" aria-labelledby="demo-api-title">
-      <h2 id="demo-api-title" className="text-xl font-semibold">Демо API</h2>
-      <p className="text-sm text-amber-900">Синтетические данные для демонстрации интеграции.</p>
+    <section className="demo-source" aria-labelledby="demo-api-title">
+      <div className="source-title">
+        <span className="workspace-icon"><Icon name="sources" /></span>
+        <div><h2 id="demo-api-title">Демо API</h2><p>Синтетические данные для демонстрации интеграции.</p></div>
+      </div>
       <Failure error={error} />
       {data?.status === 'imported' ? (
         <>
-          <p className="text-sm text-stone-600">{data.summary.farm_name} · Импортировано {timeLabel(data.imported_at)}</p>
-          <dl className="grid gap-3 text-sm sm:grid-cols-2">
-            <div><dt className="text-stone-600">Товары</dt><dd className="font-medium">{data.summary.product_count}</dd></div>
-            <div><dt className="text-stone-600">Заказы</dt><dd className="font-medium">{data.summary.order_count}</dd></div>
-            <div><dt className="text-stone-600">Завершённые оплаченные заказы</dt><dd className="font-medium">{data.summary.sales_count}</dd></div>
-            <div><dt className="text-stone-600">Выручка по этим заказам</dt><dd className="font-medium">{new Intl.NumberFormat('ru', { style: 'currency', currency: 'RUB' }).format(Number(data.summary.sales_total))}</dd></div>
-            <div><dt className="text-stone-600">Акции</dt><dd className="font-medium">{data.summary.promotion_count}</dd></div>
+          <p className="record-copy">{data.summary.farm_name} · Импортировано {timeLabel(data.imported_at)}</p>
+          <dl className="demo-facts">
+            <div><dt>Товары</dt><dd>{data.summary.product_count}</dd></div>
+            <div><dt>Заказы</dt><dd>{data.summary.order_count}</dd></div>
+            <div><dt>Завершённые оплаченные заказы</dt><dd>{data.summary.sales_count}</dd></div>
+            <div><dt>Выручка по этим заказам</dt><dd>{new Intl.NumberFormat('ru', { style: 'currency', currency: 'RUB' }).format(Number(data.summary.sales_total))}</dd></div>
+            <div><dt>Акции</dt><dd>{data.summary.promotion_count}</dd></div>
           </dl>
-          <a className="btn-secondary w-fit" href="#today">Посмотреть рекомендации</a>
+          <a className="btn-secondary" href="#today">Посмотреть рекомендации <Icon name="arrow" /></a>
         </>
       ) : !error && (
         <p className="text-sm text-stone-600" role="status">
@@ -156,56 +159,73 @@ export function DataSources({ demo = false }: { demo?: boolean }) {
 
   return (
     <>
-      <PageHeader title="Источники данных" />
-      {demo && <DemoSource />}
-      <section className="panel grid gap-5" aria-labelledby="rodnoe-title">
-        <div>
-          <h2 id="rodnoe-title" className="text-xl font-semibold">Своё Родное</h2>
-          <p className="mt-2 text-sm text-stone-600">Для прямого подключения требуется доступ к API от Россельхозбанка. Сейчас можно загрузить товары и заказы из CSV или XLSX.</p>
+      <PageHeader title="Источники данных" icon="sources">
+        Загружайте товары и заказы со «Своего Родного» в кабинет фермы.
+      </PageHeader>
+      <section className="import-workspace" aria-labelledby="rodnoe-title">
+        <div className="source-title">
+          <span className="workspace-icon"><Icon name="farm" /></span>
+          <div>
+            <h2 id="rodnoe-title">Своё Родное</h2>
+            <p>Для прямого подключения требуется доступ к API от Россельхозбанка. Сейчас можно загрузить товары и заказы из CSV или XLSX.</p>
+          </div>
         </div>
         {data ? (
           <>
-            <dl className="grid gap-3 text-sm sm:grid-cols-2">
-              <div><dt className="text-stone-600">Импорт файлов</dt><dd className="font-medium">{data.status.active ? 'Включён' : 'Выключен'}</dd></div>
-              <div><dt className="text-stone-600">Последний успешный импорт</dt><dd className="font-medium">{data.status.last_success_at ? timeLabel(data.status.last_success_at) : 'Файлы ещё не загружались'}</dd></div>
-              <div><dt className="text-stone-600">Импортировано товаров</dt><dd className="font-medium">{data.status.counts.products}</dd></div>
-              <div><dt className="text-stone-600">Импортировано заказов</dt><dd className="font-medium">{data.status.counts.orders}</dd></div>
-            </dl>
-            <p className="text-sm text-stone-600">Отдельные данные о покупателях, акциях и профиле продавца с площадки пока недоступны.</p>
-            {data.status.active ? (
-              <>
-                <form onSubmit={upload} className="grid gap-3 border-t border-stone-200 pt-4 sm:max-w-lg">
-                  <label>Тип данных
-                    <select value={domain} disabled={busy || running} onChange={(event) => setDomain(event.target.value as Domain)}>
-                      {Object.entries(domains).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
-                    </select>
-                  </label>
-                  <a className="w-fit text-sm text-green-800 underline" href={`/api${source}/imports/templates/${domain}`} download>Скачать шаблон CSV</a>
-                  <label>Файл CSV или XLSX<input name="file" type="file" accept=".csv,.xlsx" required disabled={busy || running} /></label>
-                  <p className="text-xs text-stone-600">До 5 МБ, 10 000 строк. Уберите контакты покупателей. Показатели по заказам доступны помощнику в чате.</p>
-                  <details className="text-sm text-stone-700">
-                    <summary className="cursor-pointer font-medium">Как заполнить шаблон</summary>
-                    <p className="mt-2">Сохраните идентификаторы текстом, чтобы сохранить начальные нули. Цены указывайте в рублях с точкой в качестве десятичного разделителя. Даты — в формате ISO 8601.</p>
-                    {domain === 'orders' ? (
-                      <div className="mt-2 grid gap-2">
-                        <p>Одна строка на позицию заказа. Повторите данные заказа для каждой позиции. При повторном импорте включите все позиции изменившегося заказа.</p>
-                        <p className="break-words">Статусы заказа — <code>pending</code>, <code>processing</code>, <code>completed</code>, <code>cancelled</code>, <code>unknown</code>.</p>
-                        <p className="break-words">Статусы оплаты — <code>unpaid</code>, <code>paid</code>, <code>partially_refunded</code>, <code>refunded</code>, <code>unknown</code>. Для выручки укажите подтверждённый статус оплаты. Чтобы заказ учитывался в динамике, укажите дату завершения.</p>
-                      </div>
-                    ) : <p className="mt-2 break-words">Для публикации используйте <code>published</code>, <code>draft</code>, <code>archived</code> или <code>unknown</code>. Заполняйте необязательные поля, когда значения известны.</p>}
-                  </details>
-                  <button className="btn-primary w-fit" disabled={busy || running}>Загрузить файл</button>
-                </form>
-                <button className="btn-secondary w-fit" disabled={busy} onClick={() => void act(async () => {
+            <div className="import-columns">
+              <div className="import-main">
+                <h3>Загрузка файлов</h3>
+                {data.status.active ? (
+                  <form onSubmit={upload} className="import-form">
+                    <label>Тип данных
+                      <select value={domain} disabled={busy || running} onChange={(event) => setDomain(event.target.value as Domain)}>
+                        {Object.entries(domains).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+                      </select>
+                    </label>
+                    <a className="import-template" href={`/api${source}/imports/templates/${domain}`} download><Icon name="download" />Скачать шаблон CSV</a>
+                    <div className="import-file">
+                      <label>Файл CSV или XLSX<input name="file" type="file" accept=".csv,.xlsx" required disabled={busy || running} /></label>
+                      <p>До 5 МБ, 10 000 строк. Уберите контакты покупателей. Показатели по заказам доступны помощнику в чате.</p>
+                    </div>
+                    <details className="import-instructions">
+                      <summary className="cursor-pointer font-medium">Как заполнить шаблон</summary>
+                      <p className="mt-2">Сохраните идентификаторы текстом, чтобы сохранить начальные нули. Цены указывайте в рублях с точкой в качестве десятичного разделителя. Даты — в формате ISO 8601.</p>
+                      {domain === 'orders' ? (
+                        <div className="mt-2 grid gap-2">
+                          <p>Одна строка на позицию заказа. Повторите данные заказа для каждой позиции. При повторном импорте включите все позиции изменившегося заказа.</p>
+                          <p className="break-words">Статусы заказа — <code>pending</code>, <code>processing</code>, <code>completed</code>, <code>cancelled</code>, <code>unknown</code>.</p>
+                          <p className="break-words">Статусы оплаты — <code>unpaid</code>, <code>paid</code>, <code>partially_refunded</code>, <code>refunded</code>, <code>unknown</code>. Для выручки укажите подтверждённый статус оплаты. Чтобы заказ учитывался в динамике, укажите дату завершения.</p>
+                        </div>
+                      ) : <p className="mt-2 break-words">Для публикации используйте <code>published</code>, <code>draft</code>, <code>archived</code> или <code>unknown</code>. Заполняйте необязательные поля, когда значения известны.</p>}
+                    </details>
+                    <button className="btn-primary" disabled={busy || running}><Icon name="upload" />Загрузить файл</button>
+                  </form>
+                ) : (
+                  <div className="import-enable">
+                    <p>Включите импорт, чтобы скачать шаблон и выбрать файл с товарами или заказами.</p>
+                    <button className="btn-primary" disabled={busy} onClick={() => void act(async () => {
+                      await api(`${source}/file-source`, 'POST')
+                    })}><Icon name="upload" />Включить импорт файлов</button>
+                  </div>
+                )}
+              </div>
+              <aside className="import-status" aria-label="Состояние импорта">
+                <div className="import-status-heading">
+                  <h3>Импорт файлов</h3>
+                  <span className="workspace-status" data-tone={data.status.active ? 'positive' : undefined}>{data.status.active ? 'Включён' : 'Выключен'}</span>
+                </div>
+                <dl>
+                  <div><dt>Последний успешный импорт</dt><dd>{data.status.last_success_at ? timeLabel(data.status.last_success_at) : 'Файлы ещё не загружались'}</dd></div>
+                  <div><dt>Импортировано товаров</dt><dd>{data.status.counts.products}</dd></div>
+                  <div><dt>Импортировано заказов</dt><dd>{data.status.counts.orders}</dd></div>
+                </dl>
+                <p>Отдельные данные о покупателях, акциях и профиле продавца с площадки пока недоступны.</p>
+                {data.status.active && <button className="btn-secondary" disabled={busy} onClick={() => void act(async () => {
                   await api(source, 'DELETE')
                   setNotice('Импорт выключен. Загруженные данные сохранены.')
-                })}>Выключить импорт</button>
-              </>
-            ) : (
-              <button className="btn-primary w-fit" disabled={busy} onClick={() => void act(async () => {
-                await api(`${source}/file-source`, 'POST')
-              })}>Включить импорт файлов</button>
-            )}
+                })}>Выключить импорт</button>}
+              </aside>
+            </div>
             {data.errors.length > 0 && (
               <div className="border-t border-stone-200 pt-4">
                 <h3 className="font-semibold">Последние ошибки импорта</h3>
@@ -218,11 +238,12 @@ export function DataSources({ demo = false }: { demo?: boolean }) {
               </div>
             )}
           </>
-        ) : !error && <p className="text-sm text-stone-600">Проверяем источник…</p>}
+        ) : !error && <p className="workspace-loading" role="status">Проверяем источник…</p>}
         <Failure error={error} />
         {!data && error && <button className="btn-secondary w-fit" disabled={busy} onClick={() => void act(async () => {})}>Повторить</button>}
-        <p role="status" className="text-sm text-stone-700">{busy || running ? 'Обрабатываем запрос…' : notice}</p>
+        {(busy || running || notice) && <p role="status" className="import-notice">{busy || running ? 'Обрабатываем запрос…' : notice}</p>}
       </section>
+      {demo && <DemoSource />}
     </>
   )
 }

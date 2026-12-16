@@ -24,6 +24,7 @@ def rank(records: dict[str, list[dict]], today: date, excluded: set[str]) -> lis
         change,
         limit=None,
         input=None,
+        metric=None,
     ):
         evidence = json.dumps([rule, item["id"], facts], ensure_ascii=False, sort_keys=True)
         action_id = hashlib.sha256(evidence.encode()).hexdigest()[:24]
@@ -42,6 +43,7 @@ def rank(records: dict[str, list[dict]], today: date, excluded: set[str]) -> lis
                     "change": change,
                     "input": input,
                     "score": score,
+                    "summary": {"name": item["name"], "metric": metric},
                 }
             )
 
@@ -60,6 +62,7 @@ def rank(records: dict[str, list[dict]], today: date, excluded: set[str]) -> lis
                 "Готовность к запуску будет зафиксирована в учёте фермы.",
                 "Статус акции изменится на «Готова».",
                 "Данных для оценки прироста продаж от акции нет.",
+                metric={"kind": "starts_on", "value": promo["starts"]},
             )
 
     for product in products.values():
@@ -104,6 +107,7 @@ def rank(records: dict[str, list[dict]], today: date, excluded: set[str]) -> lis
                     "В карточку товара добавится ваша заметка о проверке продаж.",
                     "Данные показывают изменение за дни с записями. Причину и будущие продажи по ним определить нельзя.",
                     "note",
+                    metric={"kind": "sales_change", "value": -drop},
                 )
 
         if not product["description"].strip():
@@ -120,6 +124,7 @@ def rank(records: dict[str, list[dict]], today: date, excluded: set[str]) -> lis
                 "В карточке товара сохранится введённое описание.",
                 "Влияние на конверсию без данных о просмотрах и заказах оценить нельзя.",
                 "description",
+                metric={"kind": "stock", "value": product["stock"]},
             )
 
     for segment in records["segments"]:

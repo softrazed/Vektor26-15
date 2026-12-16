@@ -1,7 +1,10 @@
 import { useEffect, useState } from 'react'
 import { api, dateLabel, messageOf } from './api'
-import type { JournalData } from './api'
-import { Failure, PageHeader } from './ui'
+import type { JournalData, JournalEntry } from './api'
+import { Icon } from './icons'
+import { EmptyState, Failure, PageHeader } from './ui'
+
+const eventTime = new Intl.DateTimeFormat('ru', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Moscow' })
 
 export function Journal() {
   const [data, setData] = useState<JournalData>()
@@ -26,37 +29,64 @@ export function Journal() {
     }
   }
 
+  const days = new Map<string, JournalEntry[]>()
+  for (const entry of data?.entries ?? []) {
+    const date = dateLabel(entry.created_at)
+    const entries = days.get(date)
+    if (entries) entries.push(entry)
+    else days.set(date, [entry])
+  }
+
   return (
     <>
-      <PageHeader title="Журнал действий">
+      <PageHeader title="Журнал действий" icon="journal" actions={data?.has_dismissed && (
+        <button className="btn-secondary" disabled={restoring || restored} onClick={restore}>Вернуть отклонённые рекомендации</button>
+      )}>
         Подтверждённые и отклонённые рекомендации.
       </PageHeader>
       <Failure error={error} />
       {error && <button className="btn-secondary mt-3" onClick={() => { setError(''); void load() }}>Обновить</button>}
-      {!data && !error && <p>Загружаем журнал…</p>}
-      {data?.has_dismissed && (
-        <button className="btn-secondary mb-4" disabled={restoring || restored} onClick={restore}>Вернуть отклонённые рекомендации</button>
-      )}
+      {!data && !error && <p className="workspace-loading" role="status">Загружаем журнал…</p>}
       {restored && (
-        <div className="mb-4 flex flex-wrap items-center gap-3">
-          <p className="text-sm text-green-800" role="status">Отклонённые рекомендации снова доступны для подборки.</p>
-          <a className="btn-primary" href="#today">Открыть «Сегодня»</a>
+        <div className="journal-restored">
+          <Icon name="check" />
+          <p role="status">Отклонённые рекомендации снова доступны для подборки.</p>
+          <a className="btn-secondary" href="#today">Открыть «Сегодня» <Icon name="arrow" /></a>
         </div>
       )}
-      {data?.entries.length === 0 && <p className="panel text-sm text-stone-600">В журнале пока нет записей.</p>}
-      <ol className="grid gap-3">
-        {data?.entries.map((entry) => (
-          <li className="panel" key={entry.entry_id}>
-            <p className="text-sm text-stone-600">
-              {dateLabel(entry.created_at)} · {entry.status === 'confirmed' ? 'Выполнено' : 'Отклонено'}
-              {entry.restored_at && ' · Восстановлено'}
-            </p>
-            <h2 className="mt-1 font-semibold">{entry.action.title}</h2>
-            {entry.status === 'confirmed' && <p className="mt-1 text-sm text-stone-600">{entry.action.change}</p>}
-            {entry.feedback && <p className="mt-1 whitespace-pre-wrap break-words text-sm text-stone-600">{entry.feedback}</p>}
-          </li>
+      {data?.entries.length === 0 && (
+        <EmptyState icon="journal" title="В журнале пока нет записей" action={<a className="btn-secondary" href="#today">Открыть «Сегодня» <Icon name="arrow" /></a>}>
+          Здесь появятся рекомендации, которые вы выполните или отклоните.
+        </EmptyState>
+      )}
+      <div className="journal-timeline">
+        {[...days].map(([day, entries]) => (
+          <section className="journal-day" key={day}>
+            <h2>{day}</h2>
+            <ol className="journal-events" role="list">
+              {entries.map((entry) => (
+                <li className="journal-event" key={entry.entry_id}>
+                  <span className="journal-event-icon" data-confirmed={entry.status === 'confirmed' || undefined}>
+                    <Icon name={entry.status === 'confirmed' ? 'check' : 'close'} />
+                  </span>
+                  <div className="journal-event-detail">
+                    <div className="journal-event-meta">
+                      <span className="workspace-status" data-tone={entry.status === 'confirmed' ? 'positive' : undefined}>
+                        {entry.status === 'confirmed' ? 'Выполнено' : 'Отклонено'}
+                      </span>
+                      {entry.restored_at && <span className="workspace-status" data-tone="positive">Восстановлено</span>}
+                      <time dateTime={entry.created_at}>{eventTime.format(new Date(entry.created_at))}</time>
+                    </div>
+                    <h3>{entry.action.title}</h3>
+                    {entry.status === 'confirmed' && <p className="record-copy">{entry.action.change}</p>}
+                    {entry.feedback && <p className="record-copy">{entry.feedback}</p>}
+                  </div>
+                </li>
+              ))}
+            </ol>
+          </section>
         ))}
-      </ol>
+      </div>
     </>
   )
 }

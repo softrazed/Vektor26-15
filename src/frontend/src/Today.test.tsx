@@ -121,17 +121,18 @@ describe('Action preview', () => {
     render(<Today demo />)
 
     function submitSale() {
-      fireEvent.click(screen.getByRole('button', { name: 'Открыть действие' }))
+      fireEvent.click(screen.getByRole('button', { name: /Добавить продажу/ }))
       const dialog = within(screen.getByRole('dialog'))
+      expect(dialog.getByText('Данных пока недостаточно для прогноза')).toBeTruthy()
       fireEvent.change(dialog.getByLabelText('Количество, шт.'), { target: { value: '2' } })
       fireEvent.change(dialog.getByLabelText('Выручка, ₽'), { target: { value: '0' } })
       fireEvent.click(dialog.getByRole('button', { name: 'Подтвердить' }))
     }
 
-    await screen.findByText('Данных пока недостаточно для прогноза')
+    await screen.findByRole('button', { name: /Добавить продажу/ })
     submitSale()
     expect((await screen.findByRole('alert')).textContent).toBe(stale)
-    await screen.findByText(dateLabel(nextDay))
+    await screen.findByLabelText(dateLabel(nextDay))
     expect(screen.queryByText('Выполнено')).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Закрыть без изменений' }))
 

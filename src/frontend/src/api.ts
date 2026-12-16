@@ -31,6 +31,10 @@ export interface Action {
   score: number
   slot: number
   status: 'pending' | 'confirmed'
+  summary?: {
+    name: string
+    metric: { kind: 'starts_on'; value: string } | { kind: 'sales_change' | 'stock'; value: number } | null
+  }
 }
 
 export interface TodayData {

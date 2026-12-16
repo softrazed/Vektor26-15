@@ -19,6 +19,11 @@ def test_urgent_promotion_ranks_above_strong_observed_decline():
     assert "2026-12-17" in actions[0]["signal"]
     assert "60%" in actions[1]["signal"]
     assert actions[0]["score"] > actions[1]["score"]
+    assert [row["summary"]["metric"] for row in actions[:3]] == [
+        {"kind": "starts_on", "value": "2026-12-17"},
+        {"kind": "sales_change", "value": -60},
+        {"kind": "stock", "value": 24},
+    ]
 
 
 def test_sparse_history_has_data_gap_without_sales_forecast():
@@ -29,6 +34,7 @@ def test_sparse_history_has_data_gap_without_sales_forecast():
     assert "1 дн." in cheese["signal"] and "0 дн." in cheese["signal"]
     assert "недостаточно" in cheese["limit"]
     assert "%" not in cheese["effect"]
+    assert cheese["summary"]["metric"] is None
 
 
 @pytest.mark.parametrize(

@@ -69,6 +69,9 @@ it('keeps the draft after a failed reply and retries with the journal action as 
   const draft = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Ваш вопрос' })
   const send = screen.getByRole<HTMLButtonElement>('button', { name: 'Отправить' })
   expect(send.disabled).toBe(true)
+  fireEvent.click(screen.getByRole('button', { name: 'Что изменится после подтверждения?' }))
+  expect(draft.value).toBe('Что изменится после подтверждения?')
+  expect(attempts).toBe(0)
   fireEvent.change(draft, { target: { value: ` ${question} ` } })
   fireEvent.click(send)
 
