@@ -28,9 +28,13 @@ npm ci
 npm run dev -- --host 127.0.0.1
 ```
 
-Open [the local workspace](http://127.0.0.1:5173/). Register with an email and a password of at least ten characters. Check **Загрузить пример фермы с синтетическими данными** if you want to demo the case immediately. Leave it unchecked to start with an empty farm. To see dismissed cards again, select **Вернуть отклонённые рекомендации** in **Журнал**.
+Open [the local workspace](http://127.0.0.1:5173/). Register with an email and a password of at least ten characters. Check **Загрузить пример фермы с синтетическими данными** to populate the demo workspace. Leave it unchecked to start with an empty farm. To see dismissed cards again, select **Вернуть отклонённые рекомендации** in **Журнал**.
 
 For chat, the backend reads `LLM_BASE_URL`, `LLM_MODEL`, and `LLM_API_KEY` from the root `.env`. Keep your existing `.env` if you already have one. Otherwise, use [.env.example](.env.example) as a template. The sample configuration uses Luna via RouterAI. Farm management and recommendations run independently of chat.
+
+## Demo API for the case presentation
+
+Run `docker compose up -d --wait --build db demo-marketplace` after setting a demo token in `.env`. Register a new account with the synthetic-data checkbox, then open **Источники данных → Демо API** to see the HTTP import and **Сегодня** to see its recommendations. See the [demonstration guide](docs/demo-marketplace.md) for the full setup and presentation wording.
 
 ## Verify
 

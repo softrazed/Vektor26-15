@@ -35,6 +35,7 @@ export interface Action {
 
 export interface TodayData {
   day: string
+  demo_import_pending?: boolean
   actions: Action[]
   has_dismissed: boolean
 }

@@ -47,3 +47,21 @@ it('imports authorized files and keeps the records when the source is disabled',
   expect(screen.getByRole('button', { name: 'Включить импорт файлов' })).toBeTruthy()
   expect(screen.getByText('1')).toBeTruthy()
 })
+
+it('shows the synthetic import and links to recommendations in demo mode', async () => {
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    if (url.endsWith('demo-marketplace')) return Response.json({
+      status: 'imported', imported_at: '2026-12-16T08:30:00Z',
+      summary: { farm_name: 'Демо-ферма', product_count: 3, order_count: 15, sales_count: 7,
+        sales_total: '6580', promotion_count: 1 },
+    })
+    if (url.endsWith('/sync') || url.includes('/errors')) return Response.json([])
+    return Response.json({ active: false, counts: { products: 0, orders: 0 }, last_success_at: null })
+  }))
+  render(<DataSources demo />)
+  expect(await screen.findByRole('heading', { name: 'Демо API' })).toBeTruthy()
+  expect(screen.getByText('Синтетические данные для демонстрации интеграции.')).toBeTruthy()
+  const link = await screen.findByRole('link', { name: 'Посмотреть рекомендации' })
+  expect(link.getAttribute('href')).toBe('#today')
+  expect(screen.getByText('15')).toBeTruthy()
+})

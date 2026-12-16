@@ -15,5 +15,22 @@ services:
       interval: 2s
       timeout: 3s
       retries: 15
+  demo-marketplace:
+    profiles: [demo]
+    build:
+      context: ./src/backend
+      dockerfile: Dockerfile.demo-marketplace
+    environment:
+      DEMO_MARKETPLACE_TOKEN: ${DEMO_MARKETPLACE_TOKEN:-}
+    ports:
+      - "127.0.0.1:8020:8020"
+    volumes:
+      - demo-marketplace-data:/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8020/health', timeout=2).close()"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
 volumes:
+  demo-marketplace-data:
   farm-data:

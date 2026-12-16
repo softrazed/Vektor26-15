@@ -144,7 +144,7 @@ function App() {
         {page === 'today' ? <Today demo={account.demo} />
           : page === 'chat' ? <Chat actionId={actionId} />
           : page === 'journal' ? <Journal />
-          : page === 'sources' ? <DataSources />
+          : page === 'sources' ? <DataSources demo={account.demo} />
           : <Records key={page} kind={page as Kind} />}
       </main>
     </div>

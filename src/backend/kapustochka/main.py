@@ -23,6 +23,7 @@ from pydantic import ValidationError
 
 from .chat import luna_reply
 from .demo import demo_records
+from .demo_import import demo_import_worker, import_status
 from .integrations.svoe_rodnoe import analytics as marketplace_analytics
 from .integrations.svoe_rodnoe import storage as marketplace_storage
 from .integrations.svoe_rodnoe.files import (
@@ -96,7 +97,9 @@ async def lifespan(app: FastAPI):
             for migration in sorted(MIGRATIONS.glob("*.sql")):
                 conn.execute(migration.read_text())
         app.state.pool = pool
-        yield
+        async with demo_import_worker(pool, FARM_TIME) as enabled:
+            app.state.demo_marketplace_enabled = enabled
+            yield
 
 
 app = FastAPI(title="Капусточка", lifespan=lifespan)
@@ -168,7 +171,7 @@ def set_session(conn, response, account_id):
 
 
 @app.post("/api/auth/register", status_code=201)
-def register(body: Registration, response: Response, conn: DB):
+def register(body: Registration, response: Response, conn: DB, request: Request):
     account_id = uuid4()
     email = body.email.lower()
     salt = secrets.token_bytes(16)
@@ -180,7 +183,12 @@ def register(body: Registration, response: Response, conn: DB):
         )
     except UniqueViolation as error:
         raise HTTPException(409, "Аккаунт с такой почтой уже существует.") from error
-    if body.demo:
+    if request.app.state.demo_marketplace_enabled:
+        conn.execute(
+            "INSERT INTO demo_marketplace_imports (account_id, registered_on) VALUES (%s, %s)",
+            (account_id, business_day()),
+        )
+    elif body.demo:
         for kind, records in demo_records(business_day()).items():
             for record in records:
                 record_id = record.pop("id")
@@ -312,7 +320,16 @@ def today(account: Account, conn: DB):
         "day": day,
         "actions": actions_for(conn, account_id, day),
         "has_dismissed": has_dismissed_actions(conn, account_id),
+        "demo_import_pending": account["demo"]
+        and import_status(conn, account_id)["status"] in {"pending", "retrying"},
     }
+
+
+@app.get("/api/demo-marketplace")
+def demo_marketplace_status(account: Account, conn: DB):
+    if not account["demo"]:
+        raise HTTPException(404, "Демо-источник недоступен для этого аккаунта.")
+    return import_status(conn, account["id"]) | {"synthetic": True}
 
 
 def journal_entry(conn, account_id, action_id, *, active_only=True):

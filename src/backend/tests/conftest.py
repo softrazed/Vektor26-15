@@ -31,3 +31,9 @@ def client(database_url, monkeypatch):
     monkeypatch.setattr(main, "business_day", lambda: TODAY)
     with TestClient(main.app) as client:
         yield client
+
+
+@pytest.fixture(autouse=True)
+def isolated_demo_service(monkeypatch):
+    monkeypatch.delenv("DEMO_MARKETPLACE_URL", raising=False)
+    monkeypatch.delenv("DEMO_MARKETPLACE_TOKEN", raising=False)

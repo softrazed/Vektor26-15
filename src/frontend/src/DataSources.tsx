@@ -33,7 +33,71 @@ async function getSource() {
   return { status, latest: jobs[0], errors }
 }
 
-export function DataSources() {
+type DemoSourceStatus = { status: 'pending' | 'retrying' | 'unavailable' } | {
+  status: 'imported'
+  imported_at: string
+  summary: {
+    farm_name: string
+    product_count: number
+    order_count: number
+    sales_count: number
+    sales_total: string
+    promotion_count: number
+  }
+}
+
+function DemoSource() {
+  const [data, setData] = useState<DemoSourceStatus>()
+  const [error, setError] = useState('')
+  useEffect(() => {
+    let mounted = true
+    let timer: number | undefined
+    async function refresh() {
+      try {
+        const result = await api<DemoSourceStatus>('/demo-marketplace')
+        if (!mounted) return
+        setData(result)
+        setError('')
+        if (result.status === 'pending' || result.status === 'retrying') {
+          timer = window.setTimeout(() => void refresh(), 1500)
+        }
+      } catch (err) {
+        if (mounted) setError(messageOf(err))
+      }
+    }
+    void refresh()
+    return () => { mounted = false; window.clearTimeout(timer) }
+  }, [])
+
+  return (
+    <section className="panel mb-5 grid gap-3" aria-labelledby="demo-api-title">
+      <h2 id="demo-api-title" className="text-xl font-semibold">Демо API</h2>
+      <p className="text-sm text-amber-900">Синтетические данные для демонстрации интеграции.</p>
+      <Failure error={error} />
+      {data?.status === 'imported' ? (
+        <>
+          <p className="text-sm text-stone-600">{data.summary.farm_name} · Импортировано {timeLabel(data.imported_at)}</p>
+          <dl className="grid gap-3 text-sm sm:grid-cols-2">
+            <div><dt className="text-stone-600">Товары</dt><dd className="font-medium">{data.summary.product_count}</dd></div>
+            <div><dt className="text-stone-600">Заказы</dt><dd className="font-medium">{data.summary.order_count}</dd></div>
+            <div><dt className="text-stone-600">Завершённые оплаченные заказы</dt><dd className="font-medium">{data.summary.sales_count}</dd></div>
+            <div><dt className="text-stone-600">Выручка по этим заказам</dt><dd className="font-medium">{new Intl.NumberFormat('ru', { style: 'currency', currency: 'RUB' }).format(Number(data.summary.sales_total))}</dd></div>
+            <div><dt className="text-stone-600">Акции</dt><dd className="font-medium">{data.summary.promotion_count}</dd></div>
+          </dl>
+          <a className="btn-secondary w-fit" href="#today">Посмотреть рекомендации</a>
+        </>
+      ) : !error && (
+        <p className="text-sm text-stone-600" role="status">
+          {data?.status === 'retrying' ? 'Демо API временно недоступен. Повторяем загрузку.'
+            : data?.status === 'unavailable' ? 'Для этого аккаунта импорт через демо API недоступен.'
+            : 'Загружаем данные демо-фермы…'}
+        </p>
+      )}
+    </section>
+  )
+}
+
+export function DataSources({ demo = false }: { demo?: boolean }) {
   const [data, setData] = useState<Awaited<ReturnType<typeof getSource>>>()
   const [domain, setDomain] = useState<Domain>('products')
   const [busy, setBusy] = useState(false)
@@ -93,6 +157,7 @@ export function DataSources() {
   return (
     <>
       <PageHeader title="Источники данных" />
+      {demo && <DemoSource />}
       <section className="panel grid gap-5" aria-labelledby="rodnoe-title">
         <div>
           <h2 id="rodnoe-title" className="text-xl font-semibold">Своё Родное</h2>

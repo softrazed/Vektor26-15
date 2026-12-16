@@ -14,6 +14,11 @@ export function Today({ demo }: { demo: boolean }) {
 
   const load = () => api<TodayData>('/today').then(setData).catch((err) => setError(messageOf(err)))
   useEffect(() => { void load() }, [])
+  useEffect(() => {
+    if (!data?.demo_import_pending) return
+    const timer = window.setTimeout(() => { void load() }, 1000)
+    return () => window.clearTimeout(timer)
+  }, [data])
 
   function open(action: Action, dismiss: boolean) {
     if (!data) return
@@ -56,7 +61,8 @@ export function Today({ demo }: { demo: boolean }) {
       {error && <button className="btn-secondary mt-3" onClick={() => { setError(''); void load() }}>Обновить</button>}
       {notice && <p className="mb-4 text-sm text-green-800" role="status">{notice}</p>}
       {!data && !error && <p>Загружаем рекомендации…</p>}
-      {data && data.actions.length === 0 && (
+      {data?.demo_import_pending && <p className="panel text-sm text-stone-600" role="status">Загружаем данные из демо API…</p>}
+      {data && !data.demo_import_pending && data.actions.length === 0 && (
         <div className="panel text-sm text-stone-600">
           {data.has_dismissed ? (
             <>
