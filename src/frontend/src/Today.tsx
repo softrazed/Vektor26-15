@@ -36,10 +36,11 @@ function cardContent(action: Action, day: string): {
   }
   if (metric?.kind === 'sales_change') {
     const drop = number.format(Math.abs(metric.value))
+    const complete = action.signal.startsWith('За последние 7 полных дней')
     return {
       ...category.sales, status: 'Снижение продаж', value: `−${drop}%`, negative: true,
-      description: 'В среднем за день с записями',
-      signal: `Среднее за день с записями снизилось на ${drop}%.`, button: 'Разобрать продажи',
+      description: complete ? 'За 7 полных дней к предыдущей неделе' : 'В среднем за день с записями',
+      signal: complete ? action.signal : `Среднее за день с записями снизилось на ${drop}%.`, button: 'Разобрать продажи',
     }
   }
   if (metric?.kind === 'stock') {
@@ -69,7 +70,7 @@ function Recommendation({ action, day, featured, open }: {
         {featured && (
           <div className="feature-meta">
             {content.status && !completed && <span className="feature-status">{content.status}</span>}
-            <span>Главное на сегодня</span>
+            <span>{completed ? 'Итог дня' : 'Главное на сегодня'}</span>
           </div>
         )}
         <div className="recommendation-kind">
@@ -113,7 +114,7 @@ function ActionReasoning({ action }: { action: Action }) {
     <dl className="action-reasoning">
       <div><dt>Сигнал</dt><dd>{action.signal}</dd></div>
       <div><dt>Почему сейчас</dt><dd>{action.priority}</dd></div>
-      <div><dt>Ожидаемый эффект</dt><dd>{action.effect}</dd></div>
+      <div><dt>Что даст действие</dt><dd>{action.effect}</dd></div>
       {action.limit && <div><dt>Ограничения данных</dt><dd>{action.limit}</dd></div>}
     </dl>
   )
@@ -166,7 +167,9 @@ export function Today({ demo, farmName }: { demo: boolean; farmName?: string }) 
     }
   }
 
-  const [featured, ...remaining] = data?.actions ?? []
+  const [featured, ...remaining] = [...(data?.actions ?? [])].sort((a, b) => (
+    Number(a.status === 'confirmed') - Number(b.status === 'confirmed') || a.slot - b.slot
+  ))
   const date = data ? new Date(data.day) : null
   const recommendationCount = data?.actions.length ?? 0
 
@@ -196,11 +199,14 @@ export function Today({ demo, farmName }: { demo: boolean; farmName?: string }) 
         {data && !data.demo_import_pending && data.actions.length === 0 && (
           <EmptyState icon="calendar" title="Пока нет действий на сегодня" action={data.has_dismissed ? (
             <a className="btn-secondary" href="#journal">Открыть журнал <Icon name="arrow" /></a>
+          ) : data.has_catalog ? (
+            <a className="btn-secondary" href="#analytics">Открыть аналитику <Icon name="arrow" /></a>
           ) : (
-            <a className="btn-secondary" href="#products">Открыть товары <Icon name="arrow" /></a>
+            <a className="btn-secondary" href="#sources">Загрузить данные <Icon name="arrow" /></a>
           )}>
             {data.has_dismissed ? 'Отклонённые рекомендации можно вернуть из журнала.'
-              : 'Добавьте товары и записи о продажах или запланируйте акцию.'}
+              : data.has_catalog ? 'По текущим данным подходящих задач нет. Динамика продаж доступна в аналитике.'
+              : <>Загрузите товары и заказы или <a className="underline" href="#products">добавьте товар вручную</a>.</>}
           </EmptyState>
         )}
         {data && featured && (
@@ -240,6 +246,14 @@ export function Today({ demo, farmName }: { demo: boolean; farmName?: string }) 
             ) : (
               <>
                 {!editing.dismiss && <p className="action-change">{editing.action.change}</p>}
+                {!editing.dismiss && editing.action.rule === 'promotion_due' && (
+                  <p className="record-copy">Перед отметкой проверьте остаток, цену по акции и условия участия в кабинете продавца.</p>
+                )}
+                {!editing.dismiss && editing.action.rule === 'sales_drop' && (
+                  <a className="btn-secondary" href={`#analytics?product=${encodeURIComponent(editing.action.target_id)}&source=${editing.action.target_id.startsWith('market-') ? 'marketplace' : 'farm'}`}>
+                    Посмотреть продажи и просмотры товара <Icon name="arrow" />
+                  </a>
+                )}
                 {!editing.dismiss && editing.action.input === 'sale' ? (
                   <>
                     <label>Количество, шт.<input name="quantity" type="number" min="1" max="1000000000" required /></label>

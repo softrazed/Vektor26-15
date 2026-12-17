@@ -4,7 +4,7 @@ import httpx
 import pytest
 from fastapi import HTTPException
 
-from kapustochka.chat import luna_reply
+from kapustochka.chat import patrick_reply
 
 
 @pytest.fixture
@@ -14,7 +14,7 @@ def llm_config(monkeypatch):
     monkeypatch.setenv("LLM_MODEL", "test-model")
 
 
-def test_luna_receives_history_and_selected_synthetic_context(llm_config, monkeypatch):
+def test_patrick_receives_history_and_selected_synthetic_context(llm_config, monkeypatch):
     action = {"id": "first", "title": "Проверить акцию"}
     history = [{"role": "assistant", "content": "Добрый день!", "id": 1}]
     marketplace = {"source": "file", "orders": 3}
@@ -46,7 +46,7 @@ def test_luna_receives_history_and_selected_synthetic_context(llm_config, monkey
     monkeypatch.setattr("kapustochka.chat.httpx.post", post)
 
     assert (
-        luna_reply("Почему акция первая?", [action], action, history, True, marketplace)
+        patrick_reply("Почему акция первая?", [action], action, history, True, marketplace)
         == "Старт завтра."
     )
 
@@ -55,7 +55,7 @@ def test_unconfigured_chat_returns_service_unavailable(llm_config, monkeypatch):
     monkeypatch.delenv("LLM_API_KEY")
 
     with pytest.raises(HTTPException) as error:
-        luna_reply("Вопрос", [], None, [], False)
+        patrick_reply("Вопрос", [], None, [], False)
 
     assert error.value.status_code == 503
 
@@ -69,14 +69,16 @@ def test_unconfigured_chat_returns_service_unavailable(llm_config, monkeypatch):
     ],
     ids=["http-error", "missing-choice", "blank-answer"],
 )
-def test_unusable_luna_responses_return_a_retryable_error(llm_config, monkeypatch, status, payload):
+def test_unusable_patrick_responses_return_a_retryable_error(
+    llm_config, monkeypatch, status, payload
+):
     def post(url, **kwargs):
         return httpx.Response(status, json=payload, request=httpx.Request("POST", url))
 
     monkeypatch.setattr("kapustochka.chat.httpx.post", post)
 
     with pytest.raises(HTTPException) as error:
-        luna_reply("Вопрос", [], None, [], False)
+        patrick_reply("Вопрос", [], None, [], False)
 
     assert error.value.status_code == 502
     assert "Попробуйте ещё раз" in error.value.detail

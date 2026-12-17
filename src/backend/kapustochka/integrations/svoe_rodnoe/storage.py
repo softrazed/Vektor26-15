@@ -169,6 +169,17 @@ def upsert_products(conn, account_id, products, source):
     return result.rowcount
 
 
+def ensure_product_references(conn, account_id, source, product_ids):
+    # Orders and traffic reports can reference products absent from a catalog file.
+    conn.execute(
+        """
+        INSERT INTO marketplace_products (account_id, external_id, source)
+        SELECT %s, id, %s FROM unnest(%s::text[]) AS id ON CONFLICT DO NOTHING
+        """,
+        (account_id, source, list(set(product_ids))),
+    )
+
+
 def upsert_orders(conn, account_id, orders, source):
     relational = {
         "external_id",
@@ -222,14 +233,7 @@ def upsert_orders(conn, account_id, orders, source):
         for item in order.items
     ]
     if items:
-        # An authorized order history can contain products absent from the current product catalog.
-        conn.execute(
-            """
-            INSERT INTO marketplace_products (account_id, external_id, source)
-            SELECT %s, id, %s FROM unnest(%s::text[]) AS id ON CONFLICT DO NOTHING
-            """,
-            (account_id, source, list({item["product_id"] for item in items})),
-        )
+        ensure_product_references(conn, account_id, source, (item["product_id"] for item in items))
         conn.execute(
             "DELETE FROM marketplace_order_items WHERE account_id = %s AND order_id = ANY(%s)",
             (account_id, list(accepted)),
@@ -265,6 +269,19 @@ def persist(conn, account_id, dataset: Dataset, source):
         imported += upsert_products(conn, account_id, dataset.products.records, source)
     if dataset.orders:
         imported += upsert_orders(conn, account_id, dataset.orders.records, source)
+    if dataset.views:
+        ensure_product_references(
+            conn, account_id, source, (row.product_id for row in dataset.views.records)
+        )
+        imported += conn.execute(
+            """
+            INSERT INTO marketplace_product_views (account_id, product_id, day, views)
+            SELECT %s, input.product_id, input.day, input.views
+            FROM jsonb_to_recordset(%s) AS input(product_id TEXT, day DATE, views BIGINT)
+            ON CONFLICT (account_id, product_id, day) DO UPDATE SET views = EXCLUDED.views
+            """,
+            (account_id, Jsonb([row.model_dump(mode="json") for row in dataset.views.records])),
+        ).rowcount
     if dataset.promotions:
         with conn.cursor() as cur:
             cur.executemany(
@@ -337,11 +354,18 @@ def fail_job(pool, account_id, job_id, error):
 
 
 async def run_sync(
-    pool: ConnectionPool, account_id, provider: Provider, *, domain="all", source="file", full=False
+    pool: ConnectionPool,
+    account_id,
+    provider: Provider,
+    *,
+    domain="all",
+    source="file",
+    full=False,
+    load_dataset=None,
 ):
     job_id, cursors = await run_in_threadpool(start_job, pool, account_id, domain, source, full)
     try:
-        dataset = await sync_all(provider, cursors)
+        dataset = await load_dataset(cursors) if load_dataset else await sync_all(provider, cursors)
         return await run_in_threadpool(finish_job, pool, account_id, job_id, source, dataset)
     except IntegrationError as error:
         await run_in_threadpool(fail_job, pool, account_id, job_id, error)

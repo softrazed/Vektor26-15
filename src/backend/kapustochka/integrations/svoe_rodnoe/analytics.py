@@ -125,10 +125,19 @@ def recommendation_metrics(conn, account_id, timezone):
     ).fetchone()
     if not connection or connection["last_success_at"] is None:
         return None
+    views = conn.execute(
+        """
+        SELECT sum(views) AS views, min(day) AS first_day, max(day) AS last_day,
+            count(DISTINCT day) AS days_with_data
+        FROM marketplace_product_views WHERE account_id = %s
+        """,
+        (account_id,),
+    ).fetchone()
     return {
         "source": "svoe_rodnoe",
         "acquisition": connection["mode"],
         "last_success_at": connection["last_success_at"].isoformat(),
         "counts": counts_for(conn, account_id),
+        "product_views": views if views["days_with_data"] else None,
         **metrics_for(conn, account_id, timezone, detail_limit=14),
     }

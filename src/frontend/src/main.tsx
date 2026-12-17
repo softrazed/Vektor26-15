@@ -3,6 +3,7 @@ import type { FormEvent } from 'react'
 import { createRoot } from 'react-dom/client'
 import { api, ApiError, messageOf, sections } from './api'
 import type { Account, Kind } from './api'
+import { Analytics } from './Analytics'
 import { Chat } from './Chat'
 import { DataSources } from './DataSources'
 import { Icon } from './icons'
@@ -14,15 +15,15 @@ import { Failure, Modal } from './ui'
 import './styles.css'
 import './workspace.css'
 
-const pages = { today: 'Сегодня', ...sections, chat: 'Чат', journal: 'Журнал', sources: 'Источники данных' }
+const pages = { today: 'Сегодня', ...sections, analytics: 'Аналитика продаж', chat: 'Пэтрик', journal: 'Журнал', sources: 'Источники данных' }
 type Page = keyof typeof pages
 
 const pageIcons: Record<Page, IconName> = {
   today: 'home', products: 'products', sales: 'sales', promotions: 'promotions',
-  segments: 'segments', chat: 'chat', journal: 'journal', sources: 'sources',
+  segments: 'segments', analytics: 'sales', chat: 'chat', journal: 'journal', sources: 'sources',
 }
-const desktopPages: Page[] = ['today', 'products', 'sales', 'promotions', 'chat', 'journal']
-const mobilePages: Page[] = ['today', 'products', 'chat', 'journal']
+const desktopPages: Page[] = ['today', 'products', 'analytics', 'promotions', 'chat', 'journal']
+const mobilePages: Page[] = ['today', 'products', 'analytics', 'chat']
 
 function Brand() {
   return (
@@ -42,7 +43,7 @@ function CabinetNav({ page, mobile = false }: { page: Page; mobile?: boolean }) 
       <a key={id} href={'#' + id} className="nav-link" aria-current={page === id ? 'page' : undefined}
         onClick={(event) => { event.currentTarget.closest('details')?.removeAttribute('open') }}>
         <span className="nav-icon"><Icon name={pageIcons[id]} /></span>
-        {pages[id]}
+        {mobile && id === 'analytics' ? 'Аналитика' : pages[id]}
       </a>
     )
   }
@@ -73,8 +74,11 @@ function CabinetNav({ page, mobile = false }: { page: Page; mobile?: boolean }) 
 function readRoute() {
   const [hash, query] = location.hash.slice(1).split('?', 2)
   const page = Object.hasOwn(pages, hash) ? hash as Page : 'today'
-  const actionId = new URLSearchParams(query).get('action')
-  return { page, actionId: actionId && /^[a-f0-9]{24}$/.test(actionId) ? actionId : null }
+  const search = new URLSearchParams(query)
+  const actionId = search.get('action')
+  const source = search.get('source')
+  const analyticsSource: 'marketplace' | 'farm' | undefined = source === 'marketplace' || source === 'farm' ? source : undefined
+  return { page, productId: search.get('product'), source: analyticsSource, actionId: actionId && /^[a-f0-9]{24}$/.test(actionId) ? actionId : null }
 }
 
 function SignIn({ signedIn }: { signedIn: (account: Account) => void }) {
@@ -123,7 +127,7 @@ function SignIn({ signedIn }: { signedIn: (account: Account) => void }) {
               <p id="password-hint" className="auth-hint">Пароль должен содержать минимум 10 символов.</p>
               <label className="auth-demo">
                 <input type="checkbox" name="demo" />
-                Загрузить пример фермы с синтетическими данными
+                Попробовать на примере фермы (вымышленные данные)
               </label>
             </>
           )}
@@ -183,7 +187,7 @@ function App() {
     </main>
   )
 
-  const { page, actionId } = route
+  const { page, actionId, productId, source } = route
   return (
     <div className="cabinet">
       <header className="cabinet-header">
@@ -201,6 +205,7 @@ function App() {
       <main className={'cabinet-main' + (page === 'today' ? ' cabinet-today' : '')}>
         {!settings && <Failure error={error} />}
         {page === 'today' ? <Today demo={account.demo} farmName={account.farm_name} />
+          : page === 'analytics' ? <Analytics key={(productId ?? '') + (source ?? '')} productId={productId} initialSource={source} />
           : page === 'chat' ? <Chat actionId={actionId} />
           : page === 'journal' ? <Journal />
           : page === 'sources' ? <DataSources demo={account.demo} />

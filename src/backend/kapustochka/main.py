@@ -12,6 +12,7 @@ from zoneinfo import ZoneInfo
 
 from dotenv import load_dotenv
 from fastapi import APIRouter, Body, Depends, FastAPI, HTTPException, Query, Request, Response
+from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from psycopg import Connection
@@ -21,7 +22,8 @@ from psycopg.types.json import Jsonb
 from psycopg_pool import ConnectionPool
 from pydantic import ValidationError
 
-from .chat import luna_reply
+from . import sales_workspace
+from .chat import patrick_reply
 from .demo import demo_records
 from .demo_import import demo_import_worker, import_status
 from .integrations.svoe_rodnoe import analytics as marketplace_analytics
@@ -40,9 +42,11 @@ from .models import (
     Credentials,
     Feedback,
     Kind,
+    ProductPlanning,
     Question,
     RecordId,
     Registration,
+    SalesCoverage,
 )
 from .recommendations import rank
 from .storage import (
@@ -53,7 +57,6 @@ from .storage import (
     insert_record,
     journal_for,
     lock_account,
-    records_for,
     replace_record,
 )
 
@@ -226,7 +229,63 @@ def me(account: Account):
 
 @app.get("/api/data")
 def data(account: Account, conn: DB):
-    return records_for(conn, account["id"])
+    lock_account(conn, account["id"])
+    return sales_workspace.workspace_records(conn, account["id"], FARM_TIME.key)
+
+
+@app.get("/api/analytics")
+def sales_analytics(
+    account: Account,
+    conn: DB,
+    days: Annotated[int, Query(ge=7, le=90)] = 14,
+    source: Annotated[str | None, Query(pattern=r"^(farm|marketplace)$")] = None,
+    ending: date | None = None,
+    product: RecordId | None = None,
+):
+    end = ending or business_day() - timedelta(days=1)
+    if end > business_day() or end.toordinal() < days:
+        raise HTTPException(422, "Выберите допустимую дату окончания периода.")
+    start = end - timedelta(days=days - 1)
+    lock_account(conn, account["id"])
+    return sales_workspace.overview(
+        conn, account["id"], FARM_TIME.key, start, end, source, account["demo"], product
+    )
+
+
+@app.put("/api/analytics/coverage", status_code=204)
+def update_sales_coverage(body: SalesCoverage, account: Account, conn: DB):
+    if body.starts > body.ends or body.ends >= business_day():
+        raise HTTPException(422, "Укажите прошедший период с корректными датами.")
+    lock_account(conn, account["id"])
+    conn.execute(
+        """
+        INSERT INTO marketplace_sales_coverage (account_id, starts, ends) VALUES (%s, %s, %s)
+        ON CONFLICT (account_id) DO UPDATE SET starts = EXCLUDED.starts, ends = EXCLUDED.ends
+        """,
+        (account["id"], body.starts, body.ends),
+    )
+
+
+@app.delete("/api/analytics/coverage", status_code=204)
+def clear_sales_coverage(account: Account, conn: DB):
+    lock_account(conn, account["id"])
+    conn.execute("DELETE FROM marketplace_sales_coverage WHERE account_id = %s", (account["id"],))
+
+
+@app.put("/api/products/{record_id}/planning", status_code=204)
+def update_product_planning(record_id: RecordId, body: ProductPlanning, account: Account, conn: DB):
+    account_id = account["id"]
+    lock_account(conn, account_id)
+    if record_id not in sales_workspace.marketplace_products(conn, account_id):
+        get_record(conn, account_id, "products", record_id)
+    conn.execute(
+        """
+        INSERT INTO product_planning (account_id, product_id, unit_cost, stock_threshold)
+        VALUES (%s, %s, %s, %s) ON CONFLICT (account_id, product_id) DO UPDATE
+        SET unit_cost = EXCLUDED.unit_cost, stock_threshold = EXCLUDED.stock_threshold
+        """,
+        (account_id, record_id, body.unit_cost, body.stock_threshold),
+    )
 
 
 def validated_data(conn, account_id, kind, body):
@@ -237,7 +296,10 @@ def validated_data(conn, account_id, kind, body):
         raise HTTPException(
             422, str(message) if message else "Проверьте значения в форме."
         ) from error
-    if kind in {"sales", "promotions"}:
+    if kind == "sales" or (
+        kind == "promotions"
+        and data["product_id"] not in sales_workspace.marketplace_products(conn, account_id)
+    ):
         get_record(conn, account_id, "products", data["product_id"])
     if kind == "sales" and date.fromisoformat(data["day"]) > business_day():
         raise HTTPException(422, "Дата продажи не может быть в будущем.")
@@ -284,6 +346,11 @@ def delete_record(kind: Kind, record_id: RecordId, account: Account, conn: DB):
         "DELETE FROM farm_records WHERE account_id = %s AND kind = %s AND id = %s",
         (account_id, kind, record_id),
     )
+    if kind == "products":
+        conn.execute(
+            "DELETE FROM product_planning WHERE account_id = %s AND product_id = %s",
+            (account_id, record_id),
+        )
 
 
 def actions_for(conn, account_id, today):
@@ -298,7 +365,24 @@ def actions_for(conn, account_id, today):
         )
     }
     completed_targets = {(row["rule"], row["target_id"]) for row in completed.values()}
-    ranked = rank(records_for(conn, account_id), today, excluded_actions(conn, account_id))
+    records = sales_workspace.workspace_records(
+        conn, account_id, FARM_TIME.key, since=today - timedelta(days=14)
+    )
+    coverage = sales_workspace.sales_coverage(conn, account_id)
+    if coverage and sales_workspace.incomplete_orders(
+        conn, account_id, FARM_TIME.key, today - timedelta(days=14), today - timedelta(days=1)
+    ):
+        coverage = None
+    demo = conn.execute("SELECT demo FROM farm_accounts WHERE id = %s", (account_id,)).fetchone()[
+        "demo"
+    ]
+    ranked = rank(
+        records,
+        today,
+        excluded_actions(conn, account_id),
+        coverage=coverage,
+        demo=demo,
+    )
     pending = iter(
         row for row in ranked if (row["rule"], row["target_id"]) not in completed_targets
     )
@@ -316,9 +400,19 @@ def today(account: Account, conn: DB):
     day = business_day()
     account_id = account["id"]
     lock_account(conn, account_id)
+    actions = actions_for(conn, account_id, day)
     return {
         "day": day,
-        "actions": actions_for(conn, account_id, day),
+        "actions": actions,
+        "has_catalog": bool(actions)
+        or conn.execute(
+            """
+            SELECT EXISTS (SELECT 1 FROM farm_records WHERE account_id = %s AND kind = 'products')
+                OR EXISTS (SELECT 1 FROM marketplace_products WHERE account_id = %s AND data IS NOT NULL)
+                AS present
+            """,
+            (account_id, account_id),
+        ).fetchone()["present"],
         "has_dismissed": has_dismissed_actions(conn, account_id),
         "demo_import_pending": account["demo"]
         and import_status(conn, account_id)["status"] in {"pending", "retrying"},
@@ -362,8 +456,13 @@ def confirm(action_id: RecordId, body: ActionInput, account: Account, conn: DB):
         raise HTTPException(409, "Начался новый день. Откройте актуальную рекомендацию.")
     action = pending_action(conn, account_id, day, action_id)
     kind, record_id = action["kind"], action["target_id"]
-    before = get_record(conn, account_id, kind, record_id)
     rule = action["rule"]
+    imported = (
+        sales_workspace.marketplace_products(conn, account_id).get(record_id)
+        if kind == "products"
+        else None
+    )
+    before = imported or get_record(conn, account_id, kind, record_id)
     if rule == "sparse_sales":
         if body.quantity is None or body.revenue is None:
             raise HTTPException(422, "Укажите количество и выручку.")
@@ -387,8 +486,25 @@ def confirm(action_id: RecordId, body: ActionInput, account: Account, conn: DB):
             "missing_description": ("description", body.text),
             "sales_drop": ("sales_review", body.text),
             "segment_follow_up": ("follow_up", body.text),
+            "low_stock": ("stock_plan", body.text),
         }[rule]
-        after = replace_record(conn, account_id, kind, record_id, before | {field: value})
+        if imported or rule == "low_stock":
+            if field == "description":
+                field = "description_draft"
+            note_fields = {"description_draft", "sales_review", "stock_plan"}
+            if field not in note_fields:
+                raise HTTPException(409, "Это действие нельзя подтвердить для загруженного товара.")
+            before = before | sales_workspace.planning_for(conn, account_id).get(record_id, {})
+            conn.execute(
+                f"""
+                INSERT INTO product_planning (account_id, product_id, {field}) VALUES (%s, %s, %s)
+                ON CONFLICT (account_id, product_id) DO UPDATE SET {field} = EXCLUDED.{field}
+                """,
+                (account_id, record_id, value),
+            )
+            after = before | {field: value}
+        else:
+            after = replace_record(conn, account_id, kind, record_id, before | {field: value})
         before = {"id": record_id, **before}
     action["status"] = "confirmed"
     conn.execute(
@@ -400,10 +516,10 @@ def confirm(action_id: RecordId, body: ActionInput, account: Account, conn: DB):
         (
             account_id,
             action_id,
-            Jsonb(action),
+            Jsonb(jsonable_encoder(action)),
             day,
-            Jsonb(before) if before else None,
-            Jsonb(after),
+            Jsonb(jsonable_encoder(before)) if before else None,
+            Jsonb(jsonable_encoder(after)),
         ),
     )
     return {"action": action, "status": "confirmed"}
@@ -423,7 +539,7 @@ def dismiss(action_id: RecordId, body: Feedback, account: Account, conn: DB):
         INSERT INTO action_journal (account_id, action_id, action, status, business_day, feedback)
         VALUES (%s, %s, %s, 'dismissed', %s, %s)
         """,
-        (account_id, action_id, Jsonb(action), day, body.text),
+        (account_id, action_id, Jsonb(jsonable_encoder(action)), day, body.text),
     )
     return {"status": "dismissed"}
 
@@ -477,7 +593,7 @@ def chat(body: Question, account: Account, request: Request):
 
         marketplace = marketplace_analytics.recommendation_metrics(conn, account_id, FARM_TIME.key)
 
-    answer = luna_reply(body.text, actions, selected, history, account["demo"], marketplace)
+    answer = patrick_reply(body.text, actions, selected, history, account["demo"], marketplace)
     with pool.connection() as conn:
         lock_account(conn, account_id)
         conn.execute(
@@ -505,6 +621,10 @@ def marketplace_status(account: Account, conn: DB):
         "active": bool(source and source["active"]),
         "last_success_at": source["last_success_at"] if source else None,
         "counts": available,
+        "view_rows": conn.execute(
+            "SELECT count(*) AS rows FROM marketplace_product_views WHERE account_id = %s",
+            (account_id,),
+        ).fetchone()["rows"],
         "domains": {
             "products": "file",
             "orders": "file",
@@ -555,11 +675,13 @@ async def marketplace_import(
             raise HTTPException(413, "Файл слишком большой. Лимит — 5 МБ.")
         content.extend(chunk)
     try:
+        provider = FileProvider(bytes(content), format, domain, FARM_TIME)
         return await marketplace_storage.run_sync(
             request.app.state.pool,
             account["id"],
-            FileProvider(bytes(content), format, domain, FARM_TIME),
+            provider,
             domain=domain,
+            load_dataset=provider.load_views if domain == "views" else None,
         )
     except IntegrationError as error:
         statuses = {

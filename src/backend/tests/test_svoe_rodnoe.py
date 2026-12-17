@@ -351,3 +351,96 @@ def test_interrupted_import_recovers_and_cannot_commit_late(client):
         storage.finish_job(pool, account, old_job, "file", storage.Dataset())
     assert failure.value.code == "sync_interrupted"
     assert client.get(f"{PREFIX}/errors").json()[0]["error_code"] == "interrupted"
+
+
+def test_imported_sales_and_views_reach_the_workspace_without_mixing_sources(client):
+    register(client)
+    enable(client)
+    assert upload(client, "products", PRODUCTS).status_code == 200
+    assert upload(client, "orders", ORDER_HEADER + FIRST + PENDING).status_code == 200
+    views = "product_id,day,views\n0001,2026-12-04,20\n0001,2026-12-06,0\n"
+    assert upload(client, "views", views).json()["imported"] == 2
+    assert upload(client, "views", views.replace(",20\n", ",25\n")).status_code == 200
+    assert upload(client, "views", views + "0001,2026-12-04,10\n").status_code == 422
+    assert client.get(PREFIX).json()["view_rows"] == 2
+
+    records = client.get("/api/data").json()
+    product = next(row for row in records["products"] if row["external_id"] == "0001")
+    assert product["source"] == "marketplace"
+    assert records["sales"][0]["product_id"] == product["id"]
+    assert (
+        client.put(
+            f"/api/products/{product['id']}/planning",
+            json={"unit_cost": "235.50", "stock_threshold": 5},
+        ).status_code
+        == 204
+    )
+
+    analytical = client.get("/api/analytics", params={"product": product["id"]}).json()
+    assert analytical["source"] == "marketplace"
+    assert analytical["summary"] == {
+        "units": 2,
+        "orders": 1,
+        "views": 25,
+        "revenue": 600,
+        "average_order": 600,
+    }
+    series = {row["day"]: row for row in analytical["product_series"]}
+    assert series["2026-12-04"]["orders"] == 1
+    assert series["2026-12-05"]["views"] is None
+    assert series["2026-12-06"]["views"] == 0
+    assert analytical["products"][0]["unit_contribution"] == 84.50
+    assert client.get("/api/analytics?source=farm").json()["summary"]["revenue"] is None
+    assert client.get("/api/analytics?source=farm").json()["summary"]["views"] is None
+
+    action = next(
+        row
+        for row in client.get("/api/today").json()["actions"]
+        if row["target_id"] == product["id"]
+    )
+    assert action["rule"] == "missing_description"
+    assert (
+        client.post(
+            f"/api/actions/{action['id']}/confirm",
+            json={"expected_day": "2026-12-16", "text": "Описание"},
+        ).status_code
+        == 200
+    )
+    (stored_product,) = client.get(f"{PREFIX}/products").json()
+    assert stored_product["description"] is None
+    assert any(
+        row.get("description_draft") == "Описание"
+        for row in client.get("/api/data").json()["products"]
+    )
+
+    register(client)
+    assert client.get("/api/analytics?source=marketplace").json()["products"] == []
+    assert (
+        client.put(f"/api/products/{product['id']}/planning", json={"unit_cost": 1}).status_code
+        == 404
+    )
+
+
+def test_sales_alert_requires_complete_marketplace_weeks_and_accepts_zero_orders(client):
+    register(client)
+    enable(client)
+    assert upload(client, "products", PRODUCTS).status_code == 200
+    assert upload(client, "orders", ORDER_HEADER + FIRST).status_code == 200
+    assert "sales_drop" not in {row["rule"] for row in client.get("/api/today").json()["actions"]}
+
+    assert (
+        client.put(
+            "/api/analytics/coverage", json={"starts": "2026-12-02", "ends": "2026-12-15"}
+        ).status_code
+        == 204
+    )
+    actions = client.get("/api/today").json()["actions"]
+    decline = next(row for row in actions if row["rule"] == "sales_drop")
+    assert decline["summary"]["metric"]["value"] == -100
+    assert client.get("/api/analytics").json()["series"][-1]["orders"] == 0
+
+    assert upload(client, "orders", ORDER_HEADER + UNKNOWN_PAYMENT).status_code == 200
+    assert "sales_drop" not in {row["rule"] for row in client.get("/api/today").json()["actions"]}
+    analytics = client.get("/api/analytics").json()
+    assert analytics["order_gaps"] == 1
+    assert analytics["series"][-1]["orders"] is None

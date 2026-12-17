@@ -122,6 +122,12 @@ class Promotion(Record):
     product_ids: list[ExternalId] = Field(default_factory=list)
 
 
+class ProductViews(Record):
+    product_id: ExternalId
+    day: date
+    views: Annotated[int, Field(ge=0, le=1_000_000_000)]
+
+
 @dataclass(frozen=True)
 class Batch[T]:
     records: list[T]
@@ -135,6 +141,7 @@ class Dataset:
     orders: Batch[Order] | None = None
     promotions: Batch[Promotion] | None = None
     customer_metrics: CustomerMetrics | None = None
+    views: Batch[ProductViews] | None = None
 
 
 class Provider(Protocol):

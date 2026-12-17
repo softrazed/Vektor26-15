@@ -5,13 +5,14 @@ import { Icon } from './icons'
 import { Failure, PageHeader } from './ui'
 
 const source = '/integrations/svoe-rodnoe'
-const domains = { products: 'Товары', orders: 'Заказы' } as const
+const domains = { products: 'Товары', orders: 'Заказы', views: 'Просмотры товаров' } as const
 type Domain = keyof typeof domains
 
 interface SourceStatus {
   active: boolean
   last_success_at: string | null
   counts: Record<Domain, number>
+  view_rows?: number
 }
 
 interface Job {
@@ -160,14 +161,14 @@ export function DataSources({ demo = false }: { demo?: boolean }) {
   return (
     <>
       <PageHeader title="Источники данных" icon="sources">
-        Загружайте товары и заказы со «Своего Родного» в кабинет фермы.
+        Загружайте товары, заказы и просмотры карточек для аналитики и рекомендаций.
       </PageHeader>
       <section className="import-workspace" aria-labelledby="rodnoe-title">
         <div className="source-title">
           <span className="workspace-icon"><Icon name="farm" /></span>
           <div>
             <h2 id="rodnoe-title">Своё Родное</h2>
-            <p>Для прямого подключения требуется доступ к API от Россельхозбанка. Сейчас можно загрузить товары и заказы из CSV или XLSX.</p>
+            <p>Для прямого подключения требуется доступ к API от Россельхозбанка. Сейчас доступны файлы CSV и XLSX.</p>
           </div>
         </div>
         {data ? (
@@ -185,7 +186,7 @@ export function DataSources({ demo = false }: { demo?: boolean }) {
                     <a className="import-template" href={`/api${source}/imports/templates/${domain}`} download><Icon name="download" />Скачать шаблон CSV</a>
                     <div className="import-file">
                       <label>Файл CSV или XLSX<input name="file" type="file" accept=".csv,.xlsx" required disabled={busy || running} /></label>
-                      <p>До 5 МБ, 10 000 строк. Уберите контакты покупателей. Показатели по заказам доступны помощнику в чате.</p>
+                      <p>До 5 МБ, 10 000 строк. Уберите контакты покупателей.</p>
                     </div>
                     <details className="import-instructions">
                       <summary className="cursor-pointer font-medium">Как заполнить шаблон</summary>
@@ -196,13 +197,14 @@ export function DataSources({ demo = false }: { demo?: boolean }) {
                           <p className="break-words">Статусы заказа — <code>pending</code>, <code>processing</code>, <code>completed</code>, <code>cancelled</code>, <code>unknown</code>.</p>
                           <p className="break-words">Статусы оплаты — <code>unpaid</code>, <code>paid</code>, <code>partially_refunded</code>, <code>refunded</code>, <code>unknown</code>. Для выручки укажите подтверждённый статус оплаты. Чтобы заказ учитывался в динамике, укажите дату завершения.</p>
                         </div>
-                      ) : <p className="mt-2 break-words">Для публикации используйте <code>published</code>, <code>draft</code>, <code>archived</code> или <code>unknown</code>. Заполняйте необязательные поля, когда значения известны.</p>}
+                      ) : domain === 'views' ? <p className="mt-2">Одна строка на товар и дату. Используйте тот же идентификатор, что в файле товаров. Укажите 0, если просмотров действительно не было. Повторная загрузка заменит число для той же пары товара и даты.</p>
+                        : <p className="mt-2 break-words">Для публикации используйте <code>published</code>, <code>draft</code>, <code>archived</code> или <code>unknown</code>. Заполняйте необязательные поля, когда значения известны.</p>}
                     </details>
                     <button className="btn-primary" disabled={busy || running}><Icon name="upload" />Загрузить файл</button>
                   </form>
                 ) : (
                   <div className="import-enable">
-                    <p>Включите импорт, чтобы скачать шаблон и выбрать файл с товарами или заказами.</p>
+                    <p>Включите импорт, чтобы скачать шаблон и загрузить файл.</p>
                     <button className="btn-primary" disabled={busy} onClick={() => void act(async () => {
                       await api(`${source}/file-source`, 'POST')
                     })}><Icon name="upload" />Включить импорт файлов</button>
@@ -218,6 +220,7 @@ export function DataSources({ demo = false }: { demo?: boolean }) {
                   <div><dt>Последний успешный импорт</dt><dd>{data.status.last_success_at ? timeLabel(data.status.last_success_at) : 'Файлы ещё не загружались'}</dd></div>
                   <div><dt>Импортировано товаров</dt><dd>{data.status.counts.products}</dd></div>
                   <div><dt>Импортировано заказов</dt><dd>{data.status.counts.orders}</dd></div>
+                  <div><dt>Записей о просмотрах</dt><dd>{data.status.view_rows ?? 0}</dd></div>
                 </dl>
                 <p>Отдельные данные о покупателях, акциях и профиле продавца с площадки пока недоступны.</p>
                 {data.status.active && <button className="btn-secondary" disabled={busy} onClick={() => void act(async () => {
@@ -241,7 +244,7 @@ export function DataSources({ demo = false }: { demo?: boolean }) {
         ) : !error && <p className="workspace-loading" role="status">Проверяем источник…</p>}
         <Failure error={error} />
         {!data && error && <button className="btn-secondary w-fit" disabled={busy} onClick={() => void act(async () => {})}>Повторить</button>}
-        {(busy || running || notice) && <p role="status" className="import-notice">{busy || running ? 'Обрабатываем запрос…' : notice}</p>}
+        {(busy || running || notice) && <p role="status" className="import-notice">{busy || running ? 'Обрабатываем запрос…' : notice}{!busy && !running && notice?.startsWith('Импорт завершён') && <> <a href="#analytics?source=marketplace">Открыть аналитику</a></>}</p>}
       </section>
       {demo && <DemoSource />}
     </>

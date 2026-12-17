@@ -3,8 +3,37 @@ import { api, dateLabel, messageOf } from './api'
 import type { JournalData, JournalEntry } from './api'
 import { Icon } from './icons'
 import { EmptyState, Failure, PageHeader } from './ui'
+import { promotionStatuses } from './RecordViews'
 
 const eventTime = new Intl.DateTimeFormat('ru', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Moscow' })
+
+const trackedFields = {
+  status: 'Статус', description: 'Описание', description_draft: 'Черновик описания',
+  sales_review: 'Заметка о продажах', follow_up: 'План работы', stock_plan: 'План по остаткам',
+  day: 'Дата записи', quantity: 'Количество', revenue: 'Выручка',
+}
+
+function ActionChanges({ entry }: { entry: JournalEntry }) {
+  const changes = Object.entries(trackedFields).filter(([field]) => (
+    entry.before_state?.[field] !== entry.after_state?.[field]
+  ))
+  const format = (field: string, value: unknown) => value == null || value === ''
+    ? '—' : field === 'status' ? promotionStatuses[String(value)] ?? String(value) : String(value)
+  return (
+    <>
+      {changes.length > 0 && <details className="analytics-chart-details">
+        <summary>Что изменилось</summary>
+        <table>
+          <thead><tr><th scope="col">Поле</th><th scope="col">До</th><th scope="col">После</th></tr></thead>
+          <tbody>{changes.map(([field, label]) => <tr key={field}>
+            <th scope="row">{label}</th><td>{format(field, entry.before_state?.[field])}</td><td>{format(field, entry.after_state?.[field])}</td>
+          </tr>)}</tbody>
+        </table>
+      </details>}
+      {entry.action.kind === 'products' && <a className="btn-quiet" href={`#analytics?product=${encodeURIComponent(entry.action.target_id)}&source=${entry.action.target_id.startsWith('market-') ? 'marketplace' : 'farm'}`}>Динамика товара</a>}
+    </>
+  )
+}
 
 export function Journal() {
   const [data, setData] = useState<JournalData>()
@@ -78,7 +107,7 @@ export function Journal() {
                       <time dateTime={entry.created_at}>{eventTime.format(new Date(entry.created_at))}</time>
                     </div>
                     <h3>{entry.action.title}</h3>
-                    {entry.status === 'confirmed' && <p className="record-copy">{entry.action.change}</p>}
+                    {entry.status === 'confirmed' && <><p className="record-copy">{entry.action.change}</p><ActionChanges entry={entry} /></>}
                     {entry.feedback && <p className="record-copy">{entry.feedback}</p>}
                   </div>
                 </li>

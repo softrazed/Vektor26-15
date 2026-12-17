@@ -1,4 +1,5 @@
 from datetime import date
+from decimal import Decimal
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
@@ -85,6 +86,16 @@ class ActionInput(StrictModel):
 
 class Feedback(StrictModel):
     text: Note = ""
+
+
+class ProductPlanning(StrictModel):
+    unit_cost: Annotated[Decimal, Field(ge=0, max_digits=16, decimal_places=2)] | None = None
+    stock_threshold: Annotated[Decimal, Field(ge=0, max_digits=15, decimal_places=3)] | None = None
+
+
+class SalesCoverage(StrictModel):
+    starts: date
+    ends: date
 
 
 class Question(StrictModel):

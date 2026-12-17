@@ -231,7 +231,7 @@ async function createDemoSession(browser) {
 async function film(page) {
   const look = camera(page);
   const nav = page.locator('.desktop-nav');
-  const featured = page.locator('.featured-action');
+  const featured = page.locator('.recommendation[value="1"]');
   const openAction = featured.locator('button.recommendation-open');
   const dialog = page.getByRole('dialog');
 
@@ -289,7 +289,7 @@ async function film(page) {
 
   await look.click(nav.getByRole('link', { name: 'Сегодня', exact: true }));
   await look.click(featured.getByRole('link', { name: /Спросить в чате/ }));
-  await showCaption(page, 'Вопрос к Luna', 'Чат объясняет рекомендацию по данным выбранного действия.');
+  await showCaption(page, 'Вопрос к Пэтрику', 'Чат объясняет рекомендацию по данным выбранного действия.');
   await look.click(page.getByRole('button', { name: 'Почему это действие важно сейчас?' }));
   await page.keyboard.insertText(' Ответь в двух коротких предложениях.');
   await wait(400);

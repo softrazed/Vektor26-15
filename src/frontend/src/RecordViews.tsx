@@ -18,6 +18,7 @@ const shortMonth = new Intl.DateTimeFormat('ru', { month: 'long', timeZone: 'Eur
 type OpenRecord = (row: FarmRecord, remove?: boolean) => void
 
 function RecordActions({ row, open }: { row: FarmRecord; open: OpenRecord }) {
+  if (row.source === 'marketplace') return <span className="workspace-status">Из файла</span>
   return (
     <div className="record-actions">
       <button type="button" className="btn-secondary" onClick={() => open(row)}>Редактировать</button>
@@ -27,14 +28,19 @@ function RecordActions({ row, open }: { row: FarmRecord; open: OpenRecord }) {
 }
 
 export function RecordViews({ kind, data, open }: { kind: Kind; data: FarmData; open: OpenRecord }) {
+  const [saleSource, setSaleSource] = useState('')
   const productNames = new Map(data.products.map((item) => [item.id, item.name]))
   const productName = (row: FarmRecord) => productNames.get(String(row.product_id)) ?? 'Товар не указан'
-  const rows = data[kind]
+  const hasImportedSales = kind === 'sales' && data.sales.some((row) => row.source === 'marketplace')
+  const activeSource = saleSource || (hasImportedSales ? 'marketplace' : 'farm')
+  const rows = kind === 'sales'
+    ? data.sales.filter((row) => (row.source === 'marketplace') === (activeSource === 'marketplace'))
+    : data[kind]
 
   if (kind === 'products') {
     return (
       <div className="catalog-grid">
-        {[...rows].sort((a, b) => String(a.name).localeCompare(String(b.name), 'ru')).map((row) => (
+        {rows.filter((row) => !row.catalog_missing).sort((a, b) => String(a.name).localeCompare(String(b.name), 'ru')).map((row) => (
           <article className="catalog-item" key={row.id}>
             <div className="catalog-item-title">
               <span className="workspace-icon"><Icon name="products" /></span>
@@ -45,10 +51,13 @@ export function RecordViews({ kind, data, open }: { kind: Kind; data: FarmData; 
             </div>
             {row.description && <p className="record-copy">{row.description}</p>}
             <dl className="catalog-facts">
-              <div><dt>Цена</dt><dd>{currency.format(Number(row.price))}</dd></div>
-              <div><dt>Остаток</dt><dd>{quantity.format(Number(row.stock))} шт.</dd></div>
+              <div><dt>Цена</dt><dd>{row.price == null ? '—' : currency.format(Number(row.price))}</dd></div>
+              <div><dt>Остаток</dt><dd>{row.stock == null ? '—' : quantity.format(Number(row.stock)) + ' ед.'}</dd></div>
             </dl>
             {row.sales_review && <div className="catalog-note"><h3>Заметка о проверке продаж</h3><p className="record-copy">{row.sales_review}</p></div>}
+            {row.description_draft && <div className="catalog-note"><h3>Черновик описания в кабинете</h3><p className="record-copy">{row.description_draft}</p></div>}
+            {row.stock_plan && <div className="catalog-note"><h3>План по остаткам</h3><p className="record-copy">{row.stock_plan}</p></div>}
+            <a className="btn-quiet" href={'#analytics?product=' + encodeURIComponent(row.id) + '&source=' + (row.source === 'marketplace' ? 'marketplace' : 'farm')}>Показатели товара</a>
             <RecordActions row={row} open={open} />
           </article>
         ))}
@@ -57,15 +66,19 @@ export function RecordViews({ kind, data, open }: { kind: Kind; data: FarmData; 
   }
 
   if (kind === 'sales') {
+    const marketplace = activeSource === 'marketplace'
     const totals = rows.reduce((total, row) => ({
       unitCount: total.unitCount + Number(row.quantity),
       revenue: total.revenue + Number(row.revenue),
     }), { unitCount: 0, revenue: 0 })
     return (
       <section className="sales-ledger" aria-label="Записи о продажах">
+        {hasImportedSales && <label className="mb-3">Источник<select value={activeSource} onChange={(event) => setSaleSource(event.target.value)}>
+          <option value="marketplace">Файлы «Своё Родное»</option><option value="farm">Учёт фермы</option>
+        </select></label>}
         <dl className="ledger-totals">
-          <div><dt>Выручка по всем записям</dt><dd>{currency.format(totals.revenue)}</dd></div>
-          <div><dt>Продано по всем записям</dt><dd>{quantity.format(totals.unitCount)} шт.</dd></div>
+          <div><dt>{marketplace ? 'Выручка по позициям с известной суммой' : 'Выручка по всем записям'}</dt><dd>{rows.some((row) => row.revenue != null) ? currency.format(totals.revenue) : '—'}</dd></div>
+          <div><dt>{marketplace ? 'Количество до распределения возвратов' : 'Продано по всем записям'}</dt><dd>{quantity.format(totals.unitCount)} шт.</dd></div>
         </dl>
         <div className="ledger-columns" aria-hidden="true">
           <span>Дата</span><span>Товар</span><span>Количество</span><span>Выручка</span><span>Действия</span>
@@ -76,11 +89,12 @@ export function RecordViews({ kind, data, open }: { kind: Kind; data: FarmData; 
               <time className="ledger-date" dateTime={String(row.day)}>{dateLabel(String(row.day))}</time>
               <h2>{productName(row)}</h2>
               <span className="ledger-units">{quantity.format(Number(row.quantity))} шт.</span>
-              <strong className="ledger-revenue">{currency.format(Number(row.revenue))}</strong>
+              <strong className="ledger-revenue">{row.revenue == null ? '—' : currency.format(Number(row.revenue))}</strong>
               <RecordActions row={row} open={open} />
             </article>
           ))}
         </div>
+        {rows.length === 0 && <p className="analytics-note mt-3">В этом источнике записей о продажах нет.</p>}
       </section>
     )
   }
@@ -137,3 +151,4 @@ export function RecordViews({ kind, data, open }: { kind: Kind; data: FarmData; 
     </div>
   )
 }
+import { useState } from 'react'

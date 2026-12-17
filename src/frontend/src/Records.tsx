@@ -44,13 +44,13 @@ const fields: Record<Kind, Field[]> = {
 
 const copy = {
   products: { description: 'Цены, остатки и описания товаров вашей фермы.', add: 'Добавить товар', empty: 'Товаров пока нет', hint: 'Добавьте первый товар, чтобы вести остатки и записывать продажи.' },
-  sales: { description: 'Продажи, которые вы внесли в кабинет фермы.', add: 'Добавить продажу', empty: 'Продаж пока нет', hint: 'Добавьте продажу, указав товар, дату, количество и выручку.' },
+  sales: { description: 'Продажи из файлов и записи, внесённые в кабинет фермы.', add: 'Добавить продажу', empty: 'Продаж пока нет', hint: 'Загрузите заказы или добавьте продажу вручную.' },
   promotions: { description: 'Даты запуска и готовность ваших акций.', add: 'Добавить акцию', empty: 'Акций пока нет', hint: 'Выберите товар и даты, чтобы запланировать акцию.' },
   segments: { description: 'Группы покупателей и повторные покупки в агрегированном виде.', add: 'Добавить сегмент', empty: 'Сегментов пока нет', hint: 'Добавьте группу и укажите, сколько покупателей возвращались за покупками.' },
 }
 
 function RecordField({ field, row, products }: { field: Field; row?: FarmRecord; products: FarmRecord[] }) {
-  const value = row?.[field.key]
+  const value = row?.[field.key] == null ? undefined : String(row[field.key])
   const props = { name: field.key, defaultValue: value, required: !field.optional }
   const numeric = field.type === 'number' || field.type === 'money'
   return (
@@ -119,7 +119,7 @@ export function Records({ kind }: { kind: Kind }) {
     setEditing({ row, remove })
   }
 
-  const products = data?.products ?? []
+  const products = (data?.products ?? []).filter((row) => !row.catalog_missing && (kind !== 'sales' || row.source !== 'marketplace'))
   const needsProduct = (kind === 'sales' || kind === 'promotions') && products.length === 0
   const content = copy[kind]
   const action = needsProduct ? (
@@ -135,7 +135,7 @@ export function Records({ kind }: { kind: Kind }) {
       </PageHeader>
       <Failure error={error} />
       {error && <button className="btn-secondary mt-3" onClick={() => { setError(''); void load() }}>Обновить</button>}
-      {data && (data[kind].length > 0 ? <RecordViews kind={kind} data={data} open={open} /> : (
+      {data && (data[kind].some((row) => !row.catalog_missing) ? <RecordViews kind={kind} data={data} open={open} /> : (
         <EmptyState icon={kind} title={content.empty}>
           {needsProduct ? 'Для записи нужен товар из каталога фермы.' : content.hint}
         </EmptyState>

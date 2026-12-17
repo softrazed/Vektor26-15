@@ -17,6 +17,7 @@ export function Chat({ actionId }: { actionId: string | null }) {
   const [loading, setLoading] = useState(true)
   const historyRegion = useRef<HTMLDivElement>(null)
   const composer = useRef<HTMLTextAreaElement>(null)
+  const sendButton = useRef<HTMLButtonElement>(null)
 
   function load() {
     setLoading(true)
@@ -58,11 +59,11 @@ export function Chat({ actionId }: { actionId: string | null }) {
 
   return (
     <>
-      <PageHeader title="Чат с помощником" icon="chat">
-        Спросите Luna, почему действие попало в подборку и что изменится после подтверждения.
+      <PageHeader title="Чат с Пэтриком" icon="chat">
+        Спросите Пэтрика, почему действие попало в подборку и что изменится после подтверждения.
       </PageHeader>
       <div className="chat-workspace">
-        <section className="chat-thread" aria-label="Переписка с Luna">
+        <section className="chat-thread" aria-label="Переписка с Пэтриком">
           {actionId && (
             <div className="chat-context">
               <Icon name="promotions" />
@@ -78,7 +79,13 @@ export function Chat({ actionId }: { actionId: string | null }) {
                   <h2>С чего начнём?</h2>
                   <div className="chat-starters">
                     {(actionId ? actionQuestions : starterQuestions).map((question) => (
-                      <button key={question} type="button" className="btn-secondary" onClick={() => { setText(question); composer.current?.focus() }}>
+                      <button key={question} type="button" className="btn-secondary" onClick={() => {
+                        setText(question)
+                        composer.current?.focus()
+                        if (window.matchMedia?.('(max-width: 61.99rem)').matches) {
+                          requestAnimationFrame(() => sendButton.current?.scrollIntoView?.({ block: 'nearest' }))
+                        }
+                      }}>
                         {question}<Icon name="arrow" />
                       </button>
                     ))}
@@ -88,14 +95,14 @@ export function Chat({ actionId }: { actionId: string | null }) {
             <ol className="chat-messages" role="list" aria-live="polite" aria-label="Сообщения">
               {messages.map((entry) => (
                 <li key={entry.id} className="chat-message" data-role={entry.role}>
-                  <p>{entry.role === 'user' ? 'Вы' : 'Luna'}</p>
+                  <p>{entry.role === 'user' ? 'Вы' : 'Пэтрик'}</p>
                   <div>{entry.content}</div>
                 </li>
               ))}
               {pending && (
                 <>
                   <li className="chat-message" data-role="user"><p>Вы</p><div>{pending}</div></li>
-                  <li className="chat-pending" role="status">Luna готовит ответ…</li>
+                  <li className="chat-pending" role="status">Пэтрик готовит ответ…</li>
                 </>
               )}
             </ol>
@@ -108,10 +115,10 @@ export function Chat({ actionId }: { actionId: string | null }) {
             </label>
             <Failure error={error} />
             <div className="chat-composer-footer">
-              <p>Вопрос и сведения о рекомендациях передаются в Luna через RouterAI.</p>
+              <p>Вопрос и сведения о рекомендациях передаются Пэтрику через RouterAI.</p>
               <div className="chat-composer-actions">
                 {error && <button className="btn-secondary" type="button" onClick={load} disabled={Boolean(pending)}>Обновить историю</button>}
-                <button className="btn-primary" disabled={loading || Boolean(pending) || !text.trim()}>Отправить <Icon name="send" /></button>
+                <button ref={sendButton} className="btn-primary" disabled={loading || Boolean(pending) || !text.trim()}>Отправить <Icon name="send" /></button>
               </div>
             </div>
           </form>

@@ -13,12 +13,13 @@ export const sections = {
 } as const
 
 export type Kind = keyof typeof sections
-export type FieldValue = string | number | undefined
+export type FieldValue = string | number | boolean | null | undefined
 export type FarmRecord = { id: string } & Record<string, FieldValue>
 export type FarmData = Record<Kind, FarmRecord[]>
 
 export interface Action {
   id: string
+  rule?: string
   kind: Kind
   target_id: string
   title: string
@@ -40,6 +41,7 @@ export interface Action {
 export interface TodayData {
   day: string
   demo_import_pending?: boolean
+  has_catalog?: boolean
   actions: Action[]
   has_dismissed: boolean
 }
@@ -52,6 +54,8 @@ export interface JournalEntry {
   feedback: string
   created_at: string
   restored_at: string | null
+  before_state?: Record<string, FieldValue> | null
+  after_state?: Record<string, FieldValue> | null
 }
 
 export interface JournalData {

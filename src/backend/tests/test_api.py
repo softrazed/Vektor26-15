@@ -210,7 +210,7 @@ def test_chat_uses_only_current_account_context_and_preserves_history(client, mo
         assert marketplace is None
         return "Старт завтра, а акция ещё запланирована."
 
-    monkeypatch.setattr(main, "luna_reply", explain)
+    monkeypatch.setattr(main, "patrick_reply", explain)
     result = client.post(
         "/api/chat", json={"text": "Почему акция первая?", "action_id": action["id"]}
     )
