@@ -4,8 +4,8 @@ AI-powered farmer growth assistant for the Svoe Rodnoe marketplace. Analyzes pro
 
 `case_info/CASE-15.md` contains the official case description, requirements, deliverables, evaluation criteria, and mandatory test scenarios.
 `docs/` contains any additional information.
-`src` is the source code of the application
-
+`src` is the source code of the application.
+`report` is the demonstration files, do not enter unless requested, they don't need to be always updated.
 ## Working rules
 
 - Treat `CASE-15.md` as the primary source of project requirements.
