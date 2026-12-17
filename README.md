@@ -1,26 +1,36 @@
 # Капусточка
 
-Капусточка is a Russian-language farmer workspace. It keeps farm records in PostgreSQL and uses them to recommend up to three actions for today. Each recommendation shows the signal, why it is ranked where it is, the expected effect, and any limits in the data. A farmer can preview an action, confirm it, or ask Luna to explain it.
+«Капусточка» — веб-кабинет фермера для [кейса № 15 «Своё Родное»](case_info/CASE-15.md) хакатона ВЕКТОР26. Помощник анализирует ассортимент, карточки товаров, продажи, акции и сегменты покупателей. На экране «Сегодня» он предлагает до трёх действий в порядке приоритета и объясняет, почему с них стоит начать.
 
-## Run locally
+[Открыть демо](https://kapustochka.oxota-kabany.ru/) · [Смотреть видео (MP4)](report/demo.mp4) · [Презентация (PDF)](report/Kapustochka.pdf)
 
-Prerequisites are Docker with Compose, Python 3.14 with uv, and Node.js 24 LTS (24.15 or newer).
+## Что попробовать в демо
 
-Start PostgreSQL from the repository root.
+1. Создайте аккаунт и отметьте **Загрузить пример фермы с синтетическими данными**. На экране **Сегодня** появятся три рекомендации, например проверить предстоящую акцию, разобраться со снижением продаж мёда и заполнить описание товара.
+2. Откройте первую рекомендацию. В ней видны исходный сигнал, причина приоритета, ожидаемый результат и ограничения прогноза. Luna может объяснить рекомендацию в чате.
+3. Нажмите **Закрыть без изменений**, затем откройте действие снова и подтвердите его. Проверьте статус акции и запись в **Журнале**. Изменения применяются к записям демо-фермы.
+
+Рекомендацию можно отклонить с комментарием. Она исчезнет из следующей подборки. Чтобы вернуть отклонённые действия, откройте **Журнал** и нажмите **Вернуть отклонённые рекомендации**.
+
+## Локальный запуск
+
+Понадобятся Docker с Compose, Python 3.14 с `uv` и Node.js 24 LTS (24.15 или новее).
+
+**1. База данных.** Из корня репозитория запустите PostgreSQL.
 
 ```sh
 docker compose up -d --wait db
 ```
 
-Start the backend in one terminal.
+**2. Бэкенд.** В отдельном терминале выполните команды из корня репозитория.
 
 ```sh
 cd src/backend
 uv sync --locked
-uv run uvicorn kapustochka.main:app --host 127.0.0.1 --port 8015
+uv run --locked uvicorn kapustochka.main:app --host 127.0.0.1 --port 8015
 ```
 
-Start the frontend from the repository root in another terminal.
+**3. Фронтенд.** Откройте ещё один терминал в корне репозитория.
 
 ```sh
 cd src/frontend
@@ -28,31 +38,33 @@ npm ci
 npm run dev -- --host 127.0.0.1
 ```
 
-Open [the local workspace](http://127.0.0.1:5173/). Register with an email and a password of at least ten characters. Check **Загрузить пример фермы с синтетическими данными** to populate the demo workspace. Leave it unchecked to start with an empty farm. To see dismissed cards again, select **Вернуть отклонённые рекомендации** in **Журнал**.
+Откройте [локальный кабинет](http://127.0.0.1:5173/). Для регистрации нужны email и пароль длиной от 10 символов. Отметьте загрузку синтетических данных для встроенного примера или создайте пустой кабинет для ручного ввода.
 
-For chat, the backend reads `LLM_BASE_URL`, `LLM_MODEL`, and `LLM_API_KEY` from the root `.env`. Keep your existing `.env` if you already have one. Otherwise, use [.env.example](.env.example) as a template. The sample configuration uses Luna via RouterAI. Farm management and recommendations run independently of chat.
+### Чат Luna и демо API
 
-## Demo API for the case presentation
+- **Чат.** Создайте корневой `.env` по [.env.example](.env.example) или используйте уже настроенный файл. Укажите `LLM_BASE_URL`, `LLM_MODEL` и `LLM_API_KEY`. Учёт фермы и рекомендации работают независимо от чата. [Параметры конфигурации](docs/configuration.md)
+- **Импорт по HTTP.** Добавьте в `.env` `DEMO_MARKETPLACE_URL=http://127.0.0.1:8020` и `DEMO_MARKETPLACE_TOKEN`. Для токена используйте `openssl rand -hex 32`. Из корня запустите `docker compose up -d --wait --build db demo-marketplace` и перезапустите бэкенд, если он уже работал. Создайте новый аккаунт с флажком загрузки примера и откройте **Ещё → Источники данных → Демо API**. [Устройство демо API](docs/demo-marketplace.md)
 
-Run `docker compose up -d --wait --build db demo-marketplace` after setting a demo token in `.env`. Register a new account with the synthetic-data checkbox, then open **Источники данных → Демо API** to see the HTTP import and **Сегодня** to see its recommendations. See the [demonstration guide](docs/demo-marketplace.md) for the full setup and presentation wording.
+В **Источниках данных** также доступен импорт разрешённых файлов CSV/XLSX с товарами и заказами «Своё Родное». Шаблоны можно скачать из формы импорта. Сводные показатели по этим заказам доступны в чате. Для прямого подключения к API маркетплейса нужен согласованный доступ. [Форматы файлов и план интеграции](docs/svoe-rodnoe-integration.md)
 
-## Verify
+## Проверки
 
-The [CI workflow](.github/workflows/ci.yml) runs on pull requests and pushes to `main`. It runs the backend lint, formatting, and PostgreSQL test checks, along with frontend tests and the production build. Both test jobs report coverage.
+Автотесты проверяют три обязательных сценария кейса. Срочный сигнал получает приоритет, при неполных данных видны ограничения, а отмена сохраняет исходное состояние. При подтверждении сервер повторно проверяет актуальность действия и сохраняет изменение вместе с записью в журнале. [Правила ранжирования и результаты тестов](docs/case-validation.md)
 
-Start PostgreSQL from the repository root with `docker compose up -d --wait db` before running the backend checks.
+**Бэкенд.** Запустите `db`, как в инструкции выше, и выполните из корня репозитория.
 
 ```sh
 cd src/backend
 uv sync --locked
 uv run --locked ruff check .
 uv run --locked ruff format --check
-TEST_DATABASE_ADMIN_URL=postgresql://kapustochka:kapustochka-local@127.0.0.1:55432/postgres uv run --locked pytest --cov=kapustochka --cov-branch --cov-report=term-missing
+TEST_DATABASE_ADMIN_URL=postgresql://kapustochka:kapustochka-local@127.0.0.1:55432/postgres \
+  uv run --locked pytest --cov=kapustochka --cov-branch --cov-report=term-missing
 ```
 
-The integration tests create and clean up their own databases. Without `TEST_DATABASE_ADMIN_URL`, pytest skips tests that need PostgreSQL.
+Интеграционные тесты создают отдельные базы и удаляют их после прогона. Чтобы запустить проверки с PostgreSQL, передайте `TEST_DATABASE_ADMIN_URL`.
 
-Run the frontend checks from the repository root.
+**Фронтенд.** Из корня репозитория выполните команды.
 
 ```sh
 cd src/frontend
@@ -61,10 +73,22 @@ npm run test:coverage
 npm run build
 ```
 
-- [Signals, ranking, and case results](docs/case-validation.md)
-- [Architecture and marketplace integration plan](docs/architecture.md)
-- [Configuration](docs/configuration.md)
+Эти проверки запускаются в GitHub Actions при открытии или обновлении pull request и при отправке изменений в `main`. [Конфигурация CI](.github/workflows/ci.yml)
 
-## Своё Родное data source
+## Как записать демо заново
 
-Open **Источники данных** to enable CSV/XLSX imports for products and orders. Download a template from the import form. The app stores the authorized files’ normalized business data in PostgreSQL and makes the sales metrics available to the chat assistant. See the [integration report](docs/svoe-rodnoe-integration.md) for the file format and the API access the bank needs to confirm.
+Понадобятся Node.js и FFmpeg. [Сценарий Playwright](scripts/record-demo.mjs) создаёт отдельную синтетическую ферму, проходит сценарий в Chromium и сохраняет `report/demo.mp4`. Из корня репозитория выполните команды.
+
+```sh
+npm ci --prefix scripts
+npm --prefix scripts exec -- playwright install chromium
+npm --prefix scripts run record:demo
+```
+
+По умолчанию запись идёт на публичном демо. Для локального запуска передайте `DEMO_URL=http://127.0.0.1:5173/` и включите демо API и Luna. Чтобы сохранить запись в другой файл, задайте `DEMO_OUTPUT`.
+
+## Устройство проекта и материалы защиты
+
+- [`src/frontend`](src/frontend) — кабинет на React и TypeScript. Vite проксирует запросы `/api` на локальный бэкенд.
+- [`src/backend`](src/backend) — FastAPI, правила рекомендаций, PostgreSQL и сервис демо API с SQLite. [Архитектура и план пилота](docs/architecture.md)
+- [`report`](report) — [презентация PowerPoint](report/Kapustochka.pptx), [текст выступления](report/SPEECH.md) и [памятка команды](report/REPORT.md).

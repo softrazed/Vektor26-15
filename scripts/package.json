@@ -1,0 +1,11 @@
+{
+  "name": "kapustochka-demo-recorder",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "record:demo": "node record-demo.mjs"
+  },
+  "devDependencies": {
+    "playwright": "1.62.1"
+  }
+}
